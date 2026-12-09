@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "e2e": "node e2e/run.mjs"
+    "e2e": "node e2e/run.mjs",
+    "load": "LOAD=1 vitest run load/"
   },
   "devDependencies": {
     "@pos-suite/shared": "*",

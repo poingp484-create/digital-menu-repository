@@ -16,10 +16,18 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   const h = await headers();
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
   const ua = h.get("user-agent") ?? "";
-  // Counts attempts; a successful sign-in clears the counter, so only failures accumulate.
-  const key = `login:${ip}:${parsed.data.email}`;
+  // Counts attempts; a successful sign-in clears the counters, so only failures accumulate.
+  // Two limits: per address + account (normal typing mistakes), and per account from any
+  // address, so changing IP addresses does not allow unlimited guessing of one password.
+  const email = parsed.data.email.toLowerCase();
+  const key = `login:${ip}:${email}`;
+  const accountKey = `login-account:${email}`;
   const limit = rateLimit(key, 8, 10 * 60_000);
-  if (!limit.ok) return { error: `Too many attempts. Try again in ${Math.ceil(limit.retryAfterMs / 60_000)} minutes.` };
+  const accountLimit = limit.ok ? rateLimit(accountKey, 20, 30 * 60_000) : limit;
+  if (!limit.ok || !accountLimit.ok) {
+    const wait = Math.max(limit.retryAfterMs, accountLimit.retryAfterMs);
+    return { error: `Too many attempts. Try again in ${Math.ceil(wait / 60_000)} minutes.` };
+  }
 
   const supabase = await supabaseServer();
   const { data: signed, error } = await supabase.auth.signInWithPassword(parsed.data);
@@ -38,6 +46,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
     return { error: "This account is not active. Contact the business owner." };
   }
   resetRateLimit(key);
+  resetRateLimit(accountKey);
   await supabase.rpc("log_login_success", { p_user_agent: ua });
   const next = String(form.get("next") ?? "");
   redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");

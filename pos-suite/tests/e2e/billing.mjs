@@ -76,4 +76,22 @@ export async function billing(browser, biz) {
   });
   check(page.errors.length === 0, `no page errors ${JSON.stringify(page.errors.slice(0, 4))}`);
   await page.context().close();
+
+  const guess = await openPage(browser);
+  await step("sign-in lockout", guess, async () => {
+    const messages = [];
+    await guess.goto(`${BASE}/login`);
+    for (let i = 1; i <= 9; i++) {
+      await guess.fill("#email", `nobody.${biz.code.toLowerCase()}@example.test`);
+      await guess.fill("#password", `Wrong-guess-${i}`);
+      await guess.click("button[type=submit]");
+      const alert = guess.getByText(/Email or password is incorrect|Too many attempts/);
+      await alert.waitFor();
+      messages.push(await alert.textContent());
+      await guess.reload();
+    }
+    check(messages.slice(0, 8).every((m) => m.includes("incorrect")) && messages[8].includes("Too many attempts"),
+      `9th wrong sign-in is locked out: ${messages[8]}`);
+  });
+  await guess.context().close();
 }
