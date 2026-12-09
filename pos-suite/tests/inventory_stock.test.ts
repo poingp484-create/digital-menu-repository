@@ -159,8 +159,9 @@ describe("damaged, expired and lost goods", () => {
     const d = await call(operator.client, "damage_report", { p: { product_id: p.id, quantity: 1, category: "expired", description: "Past date" } });
     expect(d.applied).toBe(false);
     expect(await onHand(t, p.id)).toMatchObject({ on_hand: 10, damaged: 0 });
-    const { data: req } = await t.owner.from("approval_requests").select("amount, type").eq("id", d.approval_request_id).single();
+    const { data: req } = await t.owner.from("approval_requests").select("amount, type, payload").eq("id", d.approval_request_id).single();
     expect(req).toMatchObject({ type: "damage_writeoff", amount: null });
+    expect(JSON.stringify(req!.payload)).not.toMatch(/cost|value/);
     const { error } = await operator.client.from("damaged_goods").select("value_at_cost").eq("id", d.damage_id);
     expect(error).not.toBeNull();
     const { data: own } = await operator.client.from("damaged_goods_costs").select("id").eq("id", d.damage_id);

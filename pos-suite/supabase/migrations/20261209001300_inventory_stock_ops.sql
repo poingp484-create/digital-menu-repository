@@ -203,9 +203,9 @@ begin
     v_req := public.create_approval_request('damage_writeoff', trim(p ->> 'description'), 'damaged_goods', v_d.id,
       jsonb_build_object('damage_id', v_d.id, 'damage_number', v_d.damage_number, 'product_id', v_prod.id, 'sku', v_prod.sku,
                          'name', v_prod.name, 'category', v_d.category, 'quantity', v_qty,
-                         'previous_qty', v_inv.qty_on_hand, 'proposed_qty', v_inv.qty_on_hand - v_qty),
-      -- the value is a cost: shown on the request only when the requester may see costs
-      case when public.has_permission('products.view_cost') then v_value end);
+                         'previous_qty', v_inv.qty_on_hand, 'proposed_qty', v_inv.qty_on_hand - v_qty));
+      -- No value on the request: it is a cost, and approvers may not have cost permission.
+      -- Cost-permitted approvers see it on the report (damaged_goods_costs).
     update public.damaged_goods set approval_request_id = v_req.id where id = v_d.id;
     return jsonb_build_object('applied', false, 'damage_id', v_d.id, 'damage_number', v_d.damage_number,
                               'approval_request_id', v_req.id);
@@ -222,7 +222,7 @@ as $$
 declare
   v_d public.damaged_goods := public.inv_apply_damage((p_req.payload ->> 'damage_id')::uuid, p_req.id);
 begin
-  return jsonb_build_object('damage_number', v_d.damage_number, 'value_at_cost', v_d.value_at_cost);
+  return jsonb_build_object('damage_number', v_d.damage_number);
 end;
 $$;
 
@@ -712,6 +712,10 @@ as $$
 declare
   v_row public.product_costs;
 begin
+  if not public.has_permission('products.view_cost') then
+    raise exception using errcode = '42501', message = 'PERMISSION_DENIED',
+      detail = 'Deciding a cost change needs permission to see costs.';
+  end if;
   perform 1 from public.product_costs where product_id = (p_req.payload ->> 'product_id')::uuid for update;
   v_row := public.inv_set_average_cost((p_req.payload ->> 'product_id')::uuid, (p_req.payload ->> 'new_cost')::numeric,
                                        'approval', p_req.id);
@@ -767,6 +771,10 @@ begin
   if old.status <> 'pending' or new.status not in ('rejected', 'cancelled') then
     return new;
   end if;
+  if new.type = 'cost_change' and new.status = 'rejected' and not public.has_permission('products.view_cost') then
+    raise exception using errcode = '42501', message = 'PERMISSION_DENIED',
+      detail = 'Deciding a cost change needs permission to see costs.';
+  end if;
   v_status := new.status::text;
   if new.type = 'supplier_return' then
     update public.supplier_returns set status = v_status where approval_request_id = new.id and status = 'pending_approval';
@@ -787,6 +795,15 @@ end;
 $$;
 create trigger approval_requests_inventory_outcome after update of status on public.approval_requests
   for each row execute function public.inv_approval_outcome();
+
+-- A cost-change request carries costs: only approvers who may see costs can see it
+-- (and so decide it); the requester always sees their own.
+drop policy approval_requests_select on public.approval_requests;
+create policy approval_requests_select on public.approval_requests for select to authenticated
+  using (tenant_id = (select public.current_tenant_id())
+         and (requested_by = auth.uid()
+              or ((select public.has_permission('approvals.decide'))
+                  and (type <> 'cost_change' or (select public.has_permission('products.view_cost'))))));
 
 -- ---------------------------------------------------------------------------
 -- Opening stock: same rules as 0700; the cost it sets is recorded in the cost history as opening_stock.

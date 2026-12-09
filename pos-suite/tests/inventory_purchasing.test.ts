@@ -199,6 +199,11 @@ describe("supplier returns", () => {
       items: [{ product_id: p.id, quantity: 2 }] }) });
     expect(r1).toMatchObject({ applied: false, status: "pending_approval" });
     expect(await onHand(t, p.id)).toMatchObject({ on_hand: 10 });
+    // The approver sees what goes back, but no cost.
+    const { data: req } = await t.owner.from("approval_requests").select("amount, payload").eq("id", r1.approval_request_id).single();
+    expect(req!.amount).toBeNull();
+    expect(req!.payload).toMatchObject({ supplier: supplier.name, lines: [{ product_id: p.id, quantity: 2, bucket: "on_hand" }] });
+    expect(JSON.stringify(req!.payload)).not.toMatch(/cost|credit/);
 
     await call(t.owner, "approval_decide", { p_request_id: r1.approval_request_id, p_approve: true });
     expect(await onHand(t, p.id)).toMatchObject({ on_hand: 8 });
@@ -221,6 +226,12 @@ describe("costs", () => {
     expect(r.applied).toBe(false);
     expect(await avgCost(t, p.id)).toBe(10);
     expect(await failCode(im.client, "product_set_cost", { p_product_id: p.id, p_cost: 12, p_reason: "x" })).toBe("APPROVAL_REQUIRED");
+    // A manager can approve other requests but cannot see costs: the request is hidden and cannot be decided.
+    const manager = await employeeWith(t, "manager");
+    const { data: hidden } = await manager.client.from("approval_requests").select("id").eq("id", r.approval_request_id);
+    expect(hidden).toEqual([]);
+    expect(await failCode(manager.client, "approval_decide", { p_request_id: r.approval_request_id, p_approve: true })).toBe("PERMISSION_DENIED");
+    expect(await failCode(manager.client, "approval_decide", { p_request_id: r.approval_request_id, p_approve: false, p_note: "no" })).toBe("PERMISSION_DENIED");
     await call(t.owner, "approval_decide", { p_request_id: r.approval_request_id, p_approve: true });
     expect(await avgCost(t, p.id)).toBe(12);
 

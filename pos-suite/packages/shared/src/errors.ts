@@ -39,6 +39,44 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INVALID_CATEGORY: "Choose a valid category.",
   SHIFT_RECONCILED: "This expense belongs to a reconciled shift. Void it and record a new one.",
   INSUFFICIENT_CASH: "The withdrawal is more than the cash in the drawer.",
+  // Inventory
+  APPROVAL_REQUIRED: "This change needs approval. Submit it as a request instead.",
+  CANNOT_CANCEL: "Only a draft or placed order with nothing received can be cancelled.",
+  CANNOT_CLOSE: "Only a partly received order can be closed.",
+  CLIENT_TXN_ID_REQUIRED: "The request is missing its id. Reload the page and try again.",
+  COUNT_CONFLICTS: "Some products were counted differently by different people. Settle them before submitting.",
+  COUNT_IN_PROGRESS: "This product is in an open stock count. Finish or cancel the count first.",
+  COUNT_NOT_OPEN: "This stock count is no longer open.",
+  DESCRIPTION_REQUIRED: "Describe what happened (at least 3 characters).",
+  DUPLICATE_PRODUCT: "A product appears twice. Combine the lines.",
+  DUPLICATE_SUPPLIER: "A supplier is listed twice.",
+  DUPLICATE: "That value is already used by another record.",
+  INVALID_AMOUNT: "The amount is invalid or more than what is owed.",
+  INVALID_ATTACHMENT: "The file is not in this business's storage.",
+  INVALID_BUCKET: "Choose sellable or damaged stock.",
+  INVALID_COST: "Enter a valid cost (zero or more).",
+  INVALID_DATE: "The date is not valid.",
+  INVALID_PAYLOAD: "The request is incomplete or too large.",
+  INVALID_PRODUCTS: "Some products are unknown or do not track stock.",
+  INVALID_RANGE: "Choose a period of at most one year.",
+  INVALID_REASON_CODE: "Choose a reason.",
+  INVALID_SCOPE: "Choose what to count.",
+  NOTHING_COUNTED: "Count at least one product before submitting.",
+  NOTHING_TO_COUNT: "There are no stock-tracked products in this selection.",
+  NOT_DRAFT: "Only a draft order can be changed.",
+  NOT_ON_ORDER: "A product is not on this purchase order.",
+  NOT_TRACKED: "This product does not track stock.",
+  ONE_PREFERRED_SUPPLIER: "Only one supplier can be preferred.",
+  OPENING_STOCK_EXISTS: "This product already has stock movements. Use goods receiving or an adjustment.",
+  ORDER_NOT_OPEN: "This purchase order is not open for receiving.",
+  OVER_RECEIPT: "That is more than is still due on the order.",
+  PRODUCT_ARCHIVED: "A product is archived.",
+  REJECT_REASON_REQUIRED: "Give a reason for the rejected quantity.",
+  SUPPLIER_ARCHIVED: "The supplier is archived.",
+  SUPPLIER_NOT_FOUND: "Choose an active supplier.",
+  TXN_ID_CONFLICT: "This request id belongs to someone else. Reload and try again.",
+  APPEND_ONLY: "History records cannot be changed.",
+  IMMUTABLE_RECORD: "This record cannot be changed.",
   NOT_FOUND: "Not found.",
 };
 
@@ -60,6 +98,9 @@ export function toApiError(err: { message?: string; details?: string | null; cod
       /* plain text detail */
     }
   }
-  const message = ERROR_MESSAGES[code] ?? (typeof details === "string" ? details : "Something went wrong. Please try again.");
+  let message = ERROR_MESSAGES[code] ?? (typeof details === "string" ? details : "Something went wrong. Please try again.");
+  // Name the product when the database says which one it was.
+  const sku = details && typeof details === "object" ? (details as { sku?: unknown }).sku : undefined;
+  if (ERROR_MESSAGES[code] && typeof sku === "string" && sku) message = `${message} (SKU ${sku})`;
   return { code, message, details };
 }

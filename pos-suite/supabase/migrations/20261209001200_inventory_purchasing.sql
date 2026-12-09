@@ -599,7 +599,6 @@ declare
   v_seen text[] := '{}';
   v_n integer := 0;
   v_have numeric;
-  v_estimate numeric := 0;
   v_req public.approval_requests;
 begin
   begin
@@ -664,13 +663,17 @@ begin
     v_n := v_n + 1;
     insert into public.supplier_return_items (tenant_id, supplier_return_id, line_no, product_id, quantity, bucket)
     values (v_user.tenant_id, v_ret.id, v_n, v_prod.id, (v_item ->> 'quantity')::numeric, v_bucket);
-    v_estimate := v_estimate + round((v_item ->> 'quantity')::numeric
-                  * coalesce((select average_cost from public.product_costs where product_id = v_prod.id), 0), 2);
   end loop;
 
   if public.inv_needs_approval('supplier_return') then
+    -- The request shows what goes back, never its cost: approvers may not have cost permission.
     v_req := public.create_approval_request('supplier_return', trim(p ->> 'reason'), 'supplier_return', v_ret.id,
-      jsonb_build_object('supplier_return_id', v_ret.id, 'return_number', v_ret.return_number), v_estimate);
+      jsonb_build_object('supplier_return_id', v_ret.id, 'return_number', v_ret.return_number,
+        'supplier', (select name from public.suppliers where id = v_ret.supplier_id),
+        'lines', (select jsonb_agg(jsonb_build_object('product_id', i.product_id, 'sku', pr.sku, 'name', pr.name,
+                                                      'quantity', i.quantity, 'bucket', i.bucket) order by i.line_no)
+                  from public.supplier_return_items i join public.products pr on pr.id = i.product_id
+                  where i.supplier_return_id = v_ret.id)));
     update public.supplier_returns set approval_request_id = v_req.id where id = v_ret.id returning * into v_ret;
     return jsonb_build_object('replayed', false, 'applied', false, 'supplier_return_id', v_ret.id,
                               'return_number', v_ret.return_number, 'status', v_ret.status, 'approval_request_id', v_req.id);
@@ -689,7 +692,7 @@ declare
   v_ret public.supplier_returns;
 begin
   v_ret := public.inv_apply_supplier_return((p_req.payload ->> 'supplier_return_id')::uuid, p_req.id);
-  return jsonb_build_object('supplier_return_id', v_ret.id, 'return_number', v_ret.return_number, 'credit_value', v_ret.credit_value);
+  return jsonb_build_object('supplier_return_id', v_ret.id, 'return_number', v_ret.return_number);
 end;
 $$;
 
