@@ -11,7 +11,7 @@ export interface SaleDoc {
     notes: string; source: string; sold_at: string; created_at: string;
   };
   items: {
-    line_no: number; sku: string; product_name: string; hsn_sac: string | null; unit: string; quantity: number; unit_price: number;
+    id: string; line_no: number; sku: string; product_name: string; hsn_sac: string | null; unit: string; quantity: number; unit_price: number;
     price_includes_tax: boolean; gst_rate: number; gross_amount: number; line_discount: number; bill_discount_share: number;
     taxable_value: number; cgst_amount: number; sgst_amount: number; igst_amount: number; tax_amount: number; line_total: number; returned_qty: number;
   }[];

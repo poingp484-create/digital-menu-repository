@@ -21,3 +21,8 @@ export function rateLimit(key: string, limit: number, windowMs: number): { ok: b
   }
   return { ok: true, retryAfterMs: 0 };
 }
+
+/** Forget a key's attempts (e.g. after a successful login, so only failures count). */
+export function resetRateLimit(key: string) {
+  buckets.delete(key);
+}

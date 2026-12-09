@@ -156,8 +156,39 @@ begin
   update public.users set status = p_status where id = p_user_id returning * into v_row;
   perform public.write_audit(v_admin.tenant_id, 'employee.status', 'users', p_user_id::text,
     jsonb_build_object('status', v_target.status), jsonb_build_object('status', p_status), jsonb_build_object('reason', p_reason));
-  -- An employee who is no longer active cannot keep a shift open.
+  -- Any shift the employee left open stays open until a manager counts and closes it
+  -- (Cash Management); require_permission() already blocks every action by an inactive user.
   return v_row;
+end;
+$$;
+
+-- Password reset by an administrator. The new password is set by the server with
+-- the service role; this function first checks that the caller may reset this
+-- user's password and records the action in the audit log. Returns the target's email.
+create or replace function public.admin_authorize_password_reset(p_user_id uuid)
+returns text
+language plpgsql security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_admin public.users := public.require_permission('employees.manage');
+  v_target public.users;
+begin
+  select * into v_target from public.users where id = p_user_id and tenant_id = v_admin.tenant_id;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'NOT_FOUND', detail = 'Employee not found.';
+  end if;
+  if v_target.id = v_admin.id then
+    raise exception using errcode = '42501', message = 'SELF_CHANGE_FORBIDDEN', detail = 'Change your own password from My Profile.';
+  end if;
+  if v_target.role = 'owner' then
+    raise exception using errcode = '42501', message = 'OWNER_PROTECTED', detail = 'The owner password cannot be reset by others.';
+  end if;
+  if v_target.role = 'admin' and v_admin.role <> 'owner' then
+    raise exception using errcode = '42501', message = 'OWNER_ONLY', detail = 'Only the owner can reset an administrator password.';
+  end if;
+  perform public.write_audit(v_admin.tenant_id, 'employee.password_reset', 'users', p_user_id::text, null, null, '{}'::jsonb);
+  return v_target.email;
 end;
 $$;
 
@@ -555,6 +586,7 @@ $$;
 grant execute on function public.admin_register_employee(uuid, text, text, text, public.app_role, text),
                           public.admin_update_employee(uuid, text, text, text),
                           public.admin_set_employee_status(uuid, public.user_status, text),
+                          public.admin_authorize_password_reset(uuid),
                           public.admin_change_permissions(uuid, public.app_role, jsonb, text),
                           public.owner_set_role_permission(public.app_role, text, boolean),
                           public.update_my_profile(text, text), public.log_login_success(text),

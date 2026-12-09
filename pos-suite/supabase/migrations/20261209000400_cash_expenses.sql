@@ -450,6 +450,9 @@ begin
   if v_row.paid_from_drawer and v_row.payment_method <> 'cash' then
     raise exception using errcode = '22023', message = 'INVALID_PAYMENT_METHOD', detail = 'A drawer expense must be cash.';
   end if;
+  if v_row.receipt_path is not null and split_part(v_row.receipt_path, '/', 1) <> v_user.tenant_id::text then
+    raise exception using errcode = '22023', message = 'INVALID_RECEIPT', detail = 'Receipt must be uploaded to this business folder.';
+  end if;
   return v_row;
 end;
 $$;

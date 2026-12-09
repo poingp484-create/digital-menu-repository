@@ -138,19 +138,37 @@ export function BillingClient({ defaultLocationId, registerId }: { defaultLocati
     setApprovalId(null);
   }, []);
 
-  // Barcode scanners type the code and press Enter.
+  // Barcode scanners type the code and press Enter. Scans that arrive while the
+  // catalogue is still loading are held and applied once it is ready (never dropped).
+  const [heldScans, setHeldScans] = useState<string[]>([]);
+  const resolveCode = useCallback((raw: string): boolean => {
+    const q = raw.trim().toLowerCase();
+    const exact = catalog.products.find((p) => (p.barcode ?? "").toLowerCase() === q || p.sku.toLowerCase() === q);
+    const matches = exact ? [exact] : catalog.products.filter((p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q));
+    if (matches.length === 1) {
+      addProduct(matches[0]!);
+      return true;
+    }
+    toast.error(`No single product matches “${raw.trim()}”`);
+    return false;
+  }, [catalog.products, addProduct]);
+
+  useEffect(() => {
+    if (catalog.loading || heldScans.length === 0) return;
+    heldScans.forEach(resolveCode);
+    setHeldScans([]);
+  }, [catalog.loading, heldScans, resolveCode]);
+
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter") return;
-    const q = query.trim().toLowerCase();
-    if (!q) return;
-    const exact = catalog.products.find((p) => (p.barcode ?? "").toLowerCase() === q || p.sku.toLowerCase() === q);
-    const pick = exact ?? (results.length === 1 ? results[0] : undefined);
-    if (pick) {
-      addProduct(pick);
+    const raw = query.trim();
+    if (!raw) return;
+    if (catalog.loading) {
+      setHeldScans((h) => [...h, raw]);
       setQuery("");
-    } else {
-      toast.error(`No product matches “${query.trim()}”`);
+      return;
     }
+    if (resolveCode(raw)) setQuery("");
   };
 
   const updateLine = (key: string, patch: Partial<CartLine>) => {
@@ -172,8 +190,13 @@ export function BillingClient({ defaultLocationId, registerId }: { defaultLocati
 
   const canCharge = !!bill.result && !shiftRequired && !offlineBlocksStock && (!overThreshold || !!approvalId) && !submitting;
 
+  // The shortcut handler reads the latest state through a ref, so a key pressed
+  // right after a scan is judged against the bill as it is now.
+  const keyState = useRef({ payOpen, outcome, canCharge });
+  keyState.current = { payOpen, outcome, canCharge };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const { payOpen, outcome, canCharge } = keyState.current;
       if (payOpen || outcome) return;
       if (e.key === "F2" || (e.key === "/" && document.activeElement?.tagName !== "INPUT")) {
         e.preventDefault();
@@ -187,7 +210,7 @@ export function BillingClient({ defaultLocationId, registerId }: { defaultLocati
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [payOpen, outcome, canCharge]);
+  }, []);
 
   async function charge(payments: PaymentLine[]) {
     if (!bill.result) return;

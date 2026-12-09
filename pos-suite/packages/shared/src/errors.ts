@@ -14,7 +14,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INVALID_PAYMENT_AMOUNT: "A payment amount is invalid.",
   SHIFT_REQUIRED: "Start a shift before billing.",
   SHIFT_ALREADY_OPEN: "You already have an open shift.",
-  REGISTER_IN_USE: "Another shift is open on this register.",
+  REGISTER_IN_USE: "Another person already has a shift open on this counter. Each cash drawer needs its own counter: choose another counter, or ask a manager to close that shift or add a counter in Settings.",
   SHIFT_NOT_OPEN: "This shift is not open.",
   EXPLANATION_REQUIRED: "The cash difference is above the limit. Explain the difference (at least 10 characters).",
   EMPTY_CART: "Add at least one item.",

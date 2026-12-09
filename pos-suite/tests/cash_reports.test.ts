@@ -106,6 +106,19 @@ describe("expenses", () => {
     expect(editVoided?.message).toBe("EXPENSE_VOIDED");
   });
 
+  it("receipt paths must be inside the business's own storage folder (create and update)", async () => {
+    const foreign = "00000000-0000-0000-0000-000000000000/receipt.pdf";
+    const { error: c } = await t.owner.rpc("expense_create", {
+      p: { title: "Tape", category_id: await categoryId("Packaging"), amount: "50.00", payment_method: "upi", receipt_path: foreign },
+    });
+    expect(c?.message).toBe("INVALID_RECEIPT");
+    const { data: ok } = await t.owner.rpc("expense_create", {
+      p: { title: "Tape", category_id: await categoryId("Packaging"), amount: "50.00", payment_method: "upi", receipt_path: `${t.tenantId}/r.pdf` },
+    });
+    const { error: u } = await t.owner.rpc("expense_update", { p_id: (ok as { id: string }).id, p: { receipt_path: foreign } });
+    expect(u?.message).toBe("INVALID_RECEIPT");
+  });
+
   it("cashier sees only their own expenses", async () => {
     const { data } = await cashier.client.from("expenses").select("recorded_by");
     expect(new Set(data!.map((e) => e.recorded_by))).toEqual(new Set([cashier.id]));

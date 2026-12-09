@@ -1001,7 +1001,10 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "admin_change_permissions":
+            "admin_authorize_password_reset":
+{ Args: { "p_user_id": string }; Returns: string
+                           },
+"admin_change_permissions":
 { Args: { "p_overrides": Json,"p_reason": string,"p_role": Database["public"]['Enums']["app_role"],"p_user_id": string }; Returns: Json
                            },
 "admin_register_employee":
@@ -1384,6 +1387,25 @@ isOneToOne: false
 "has_permission":
 { Args: { "p_permission": string }; Returns: boolean
                            },
+"inventory_set_opening_stock":
+{ Args: { "p_location_id"?: string,"p_product_id": string,"p_quantity": number,"p_unit_cost"?: number }; Returns: {
+              "id": string,
+"location_id": string,
+"product_id": string,
+"qty_available": number | null,
+"qty_damaged": number,
+"qty_on_hand": number,
+"qty_pending_inspection": number,
+"qty_reserved": number,
+"tenant_id": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "inventory"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "lock_inventory_rows":
 { Args: { "p_location_id": string,"p_product_ids": (string)[] }; Returns: undefined
                            },

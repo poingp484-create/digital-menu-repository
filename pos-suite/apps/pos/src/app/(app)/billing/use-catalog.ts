@@ -26,10 +26,12 @@ const PAGE = 1000;
 export function useCatalog(locationId: string | null) {
   const [st, setSt] = useState<CatalogState>({ products: [], categories: [], methods: [], source: "none", savedAt: null, loading: true, error: null });
 
-  const loadCache = useCallback(async () => {
+  // `final`: the network attempt is over, so an empty cache really means "no catalogue".
+  // Before that, an empty cache keeps `loading` true so early scans are held, not rejected.
+  const loadCache = useCallback(async (final = false) => {
     const [products, cats, methods] = await Promise.all([getCatalog(), getMeta<Category[]>("categories"), getMeta<PaymentMethod[]>("payment_methods")]);
     const savedAt = (await getMeta<string>("catalog_saved_at"))?.value ?? null;
-    setSt({ products, categories: cats?.value ?? [], methods: methods?.value ?? [], source: products.length ? "cache" : "none", savedAt, loading: false, error: null });
+    setSt({ products, categories: cats?.value ?? [], methods: methods?.value ?? [], source: products.length ? "cache" : "none", savedAt, loading: !final && products.length === 0, error: null });
   }, []);
 
   const loadNetwork = useCallback(async () => {
@@ -70,13 +72,13 @@ export function useCatalog(locationId: string | null) {
       if (!navigator.onLine) throw new Error("offline");
       await loadNetwork();
     } catch (e) {
-      await loadCache();
+      await loadCache(true);
       if (navigator.onLine) setSt((s) => ({ ...s, error: (e as Error).message }));
     }
   }, [loadCache, loadNetwork]);
 
   useEffect(() => {
-    void loadCache().then(reload);
+    void loadCache().then(() => reload());
   }, [loadCache, reload]);
 
   // Realtime: a stock or product change anywhere (other tills, Inventory app) → refresh that row.

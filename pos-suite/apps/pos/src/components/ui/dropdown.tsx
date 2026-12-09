@@ -25,3 +25,19 @@ export function DropdownItem({ className, ...props }: DM.DropdownMenuItemProps) 
 }
 
 export const DropdownSeparator = () => <DM.Separator className="my-1 h-px bg-line" />;
+
+/** "⋯" menu for table rows. */
+export function ActionMenu({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <DM.Root>
+      <DM.Trigger aria-label={label} className="inline-grid size-8 place-items-center rounded-md text-muted hover:bg-canvas hover:text-ink">
+        <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+      </DM.Trigger>
+      <DropdownContent>{children}</DropdownContent>
+    </DM.Root>
+  );
+}
+
+export function MenuItem({ danger, className, ...props }: DM.DropdownMenuItemProps & { danger?: boolean }) {
+  return <DropdownItem className={cn(danger && "text-danger", className)} {...props} />;
+}

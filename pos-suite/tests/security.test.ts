@@ -128,6 +128,26 @@ describe("employee permissions", () => {
     expect(e3?.message).toBe("APPEND_ONLY");
   });
 
+  it("password reset authorisation: only managers, never self/owner, admins only by the owner, and audited", async () => {
+    const { error: byCashier } = await cashierA.client.rpc("admin_authorize_password_reset", { p_user_id: cashierA2.id });
+    expect(byCashier?.message).toBe("PERMISSION_DENIED");
+    const { error: self } = await a.owner.rpc("admin_authorize_password_reset", { p_user_id: a.ownerId });
+    expect(self?.message).toBe("SELF_CHANGE_FORBIDDEN");
+    const admin = await addEmployee(a, "admin");
+    const { error: owner } = await admin.client.rpc("admin_authorize_password_reset", { p_user_id: a.ownerId });
+    expect(owner?.message).toBe("OWNER_PROTECTED");
+    const admin2 = await addEmployee(a, "admin");
+    const { error: peer } = await admin.client.rpc("admin_authorize_password_reset", { p_user_id: admin2.id });
+    expect(peer?.message).toBe("OWNER_ONLY");
+    const { error: other } = await b.owner.rpc("admin_authorize_password_reset", { p_user_id: cashierA.id });
+    expect(other?.message).toBe("NOT_FOUND");
+    const { data: email, error } = await admin.client.rpc("admin_authorize_password_reset", { p_user_id: cashierA.id });
+    expect(error).toBeNull();
+    expect(email).toBe(cashierA.email);
+    const { data: log } = await a.owner.from("audit_logs").select("actor_id").eq("action", "employee.password_reset").eq("entity_id", cashierA.id);
+    expect(log!.map((l) => l.actor_id)).toContain(admin.id);
+  });
+
   it("cashier cannot manage products, employees or approvals", async () => {
     const { error: e1 } = await cashierA.client.from("products").insert({ tenant_id: a.tenantId, sku: "X1", name: "x", selling_price: 1 });
     expect(e1).not.toBeNull();

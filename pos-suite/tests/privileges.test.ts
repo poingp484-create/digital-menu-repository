@@ -12,7 +12,7 @@ beforeAll(() => db.connect());
 afterAll(() => db.end());
 
 export const CLIENT_RPC_ALLOWLIST = [
-  "admin_change_permissions", "admin_register_employee", "admin_set_employee_status", "admin_update_employee",
+  "admin_authorize_password_reset", "admin_change_permissions", "admin_register_employee", "admin_set_employee_status", "admin_update_employee",
   "alert_resolve", "approval_cancel", "approval_decide", "calc_bill", "can_view_sale", "cash_record_movement",
   "current_app_role", "current_tenant_id", "discount_request", "expense_create", "expense_update", "expense_void",
   "fiscal_year_code", "has_permission", "inventory_set_opening_stock", "log_login_success", "my_permissions",
