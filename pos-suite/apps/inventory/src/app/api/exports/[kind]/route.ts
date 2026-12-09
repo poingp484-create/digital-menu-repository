@@ -23,6 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ kind: st
     return NextResponse.json({ error: { code: "BAD_REQUEST", message: "Unknown report or format." } }, { status: 400 });
   }
   const range = parseRange(sp, "last30");
+  if (range.error) return NextResponse.json({ error: { code: "BAD_REQUEST", message: range.error } }, { status: 400 });
   const asOf = sp.as_of && !Number.isNaN(Date.parse(sp.as_of)) ? new Date(sp.as_of).toISOString() : null;
   try {
     const supabase = await supabaseServer();

@@ -261,7 +261,7 @@ export function PaymentMethods({ rows, tenantId, canEdit }: { rows: Method[]; te
 
 // Permissions that expose money or control: granting them to a role is confirmed first.
 const SENSITIVE = new Set(["dashboard.view_financials", "reports.financial", "products.view_cost", "inventory.valuation", "employees.manage",
-  "settings.manage", "audit.view", "approvals.decide", "cash.manage", "sales.view_all", "sales.export", "expenses.manage", "sales.discount_override"]);
+  "settings.manage", "audit.view", "approvals.decide", "cash.manage", "sales.view_all", "sales.export", "expenses.manage", "sales.discount_override", "purchases.manage"]);
 
 export function RoleMatrix({ roles, permissions, granted, isOwner }: {
   roles: AppRole[]; permissions: { key: string; app: string; description: string }[]; granted: Record<string, string[]>; isOwner: boolean;

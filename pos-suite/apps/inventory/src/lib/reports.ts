@@ -40,10 +40,6 @@ async function rpc<T>(p: PromiseLike<{ data: unknown; error: { message?: string;
   return data as T;
 }
 
-function need(s: Session, ...anyOf: Parameters<Session["perms"]["any"]>) {
-  if (!s.perms.any(...anyOf)) throw new ReportError("PERMISSION_DENIED", "You do not have permission to see this report.");
-}
-
 const truncNote = (t: boolean) => (t ? [`Only the first ${MAX_ROWS.toLocaleString("en-IN")} rows are included. Narrow the period or filters for the rest.`] : []);
 
 export const REPORTS = {
@@ -312,7 +308,7 @@ export async function buildReport(c: Client, s: Session, kind: ReportKind, p: Re
       const rev = !!a.can_see_revenue;
       return {
         title: REPORTS.analytics, period,
-        notes: Object.entries(a.assumptions as Record<string, unknown>).filter(([k]) => k !== "cover_days").map(([, v]) => String(v)),
+        notes: Object.entries(a.assumptions as Record<string, unknown>).filter(([k]) => k !== "cover_days" && (rev || k !== "revenue")).map(([, v]) => String(v)),
         sections: [section<Row>({
           title: "Products",
           cols: [

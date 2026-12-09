@@ -209,6 +209,7 @@ begin
       'units_sold', 'Sale lines of bills that were not cancelled, minus quantities returned, by sale date.',
       'average_daily_sales', format('Units sold ÷ days observed. Days observed = days in the period, counted from when the product was created if later. Shown only with at least %s days observed and one sale.', v_min_days),
       'days_of_stock', 'Available units ÷ average daily sales. Assumes future sales continue at the same average.',
+      'revenue', 'Amount customers paid for those units, including GST, after line and bill discounts; returned units are taken out in proportion to the line.',
       'turnover', 'Units sold ÷ average units on hand ((on hand at start + on hand at end) ÷ 2) in the period.',
       'reorder', format('Suggested when available stock is at or below the minimum, or would last fewer than %s days. Quantity = enough for %s days of average sales plus the minimum, minus available and already on order, and at least the reorder quantity.', v_cover, v_cover),
       'cover_days', v_cover),
@@ -234,7 +235,7 @@ begin
       cross join lateral (select coalesce(sum(qty_available), 0) available, coalesce(sum(qty_on_hand), 0) on_hand
                           from public.inventory where product_id = p.id) inv
       left join (
-        select si.product_id, sum(si.quantity - si.returned_qty) sold, sum(si.returned_qty) returned, sum(si.line_total) revenue
+        select si.product_id, sum(si.quantity - si.returned_qty) sold, sum(si.returned_qty) returned, round(sum(si.line_total * (si.quantity - si.returned_qty) / nullif(si.quantity, 0)), 2) revenue
         from public.sale_items si join public.sales sa on sa.id = si.sale_id and sa.status <> 'cancelled'
         where sa.tenant_id = v_t and sa.sold_at >= v_start and sa.sold_at < v_end group by 1) s on s.product_id = p.id
       left join (

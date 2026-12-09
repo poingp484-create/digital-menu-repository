@@ -6,7 +6,7 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { MOVEMENT_LABEL } from "@/lib/labels";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Notice, PageHeader, Stat } from "@/components/ui/page";
-import { Badge, StatusBadge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/badge";
 import { EmptyRow, Table, TD, TH, THead, TR } from "@/components/ui/table";
 import { LiveRefresh } from "@/components/inventory/live-refresh";
 import { StockActions } from "./stock-actions";

@@ -2,7 +2,7 @@ import type { PermissionSet } from "@pos-suite/shared";
 
 export type NavIcon =
   | "overview" | "products" | "categories" | "inventory" | "movements" | "purchases" | "suppliers" | "receiving"
-  | "counting" | "damaged" | "lowstock" | "analytics" | "valuation" | "reports" | "approvals" | "employees"
+  | "counting" | "damaged" | "lowstock" | "alerts" | "analytics" | "valuation" | "reports" | "approvals" | "employees"
   | "activity" | "settings" | "profile";
 
 export interface NavItem {
@@ -30,6 +30,7 @@ export function navItems(p: PermissionSet): NavItem[] {
     { href: "/counts", label: "Stock Counting", icon: "counting", visible: (x) => x.has("inventory.count") },
     { href: "/damaged", label: "Damaged Goods", icon: "damaged", visible: (x) => x.any("inventory.damage_report", "inventory.view_movements") },
     { href: "/low-stock", label: "Low Stock", icon: "lowstock", visible: (x) => x.has("inventory.view") },
+    { href: "/alerts", label: "Alerts", icon: "alerts", visible: (x) => x.has("alerts.view") },
     { href: "/analytics", label: "Product Analytics", icon: "analytics", visible: (x) => x.has("reports.inventory") },
     { href: "/valuation", label: "Inventory Valuation", icon: "valuation", visible: (x) => x.has("inventory.valuation") },
     { href: "/reports", label: "Reports", icon: "reports", visible: (x) => x.any("reports.inventory", "inventory.valuation", "inventory.view_movements") },
@@ -44,7 +45,5 @@ export function navItems(p: PermissionSet): NavItem[] {
 
 /** Where a user lands after signing in. */
 export function homePath(p: PermissionSet): string {
-  if (p.has("inventory.view")) return "/";
-  if (p.has("products.view")) return "/products";
-  return "/profile";
+  return navItems(p)[0]?.href ?? "/profile";
 }

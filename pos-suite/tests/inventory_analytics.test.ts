@@ -65,6 +65,19 @@ describe("product analytics", () => {
     expect(pb).toMatchObject({ needs_reorder: true, suggested_order_qty: 2, movement_class: "not_moving" });
   });
 
+  it("revenue is what customers paid incl. GST, net of returned units, on the same basis as units sold", async () => {
+    const r2 = await createTenant();
+    const c2 = await employeeWith(r2, "cashier");
+    await startShift(c2.client, 0);
+    const p = await createProduct(r2, { price: "118.00", gst: 18, inclusive: true, stock: 5, cost: 50 });
+    const doc = (await mustSell(c2.client, salePayload([{ product_id: p.id, quantity: 2 }], [{ method: "cash", amount: "236.00" }]))).document;
+    const { error } = await r2.owner.rpc("refund_request", { p_sale_id: doc.sale.id, p_items: [{ sale_item_id: doc.items[0]!.id, quantity: 1, disposition: "restock" }], p_reason: "return", p_refund_method: "cash" });
+    expect(error).toBeNull();
+    const r = await call(r2.owner, "inventory_product_analytics", { p_from: today(), p_to: today() });
+    expect(r.assumptions.revenue).toMatch(/including GST/);
+    expect(r.products.find((x: { product_id: string }) => x.product_id === p.id)).toMatchObject({ sold: 1, returned: 1, revenue: 118 });
+  });
+
   it("hides revenue without financial permission", async () => {
     const im = await employeeWith(t, "inventory_manager");
     const r = await call(im.client, "inventory_product_analytics", { p_from: today(), p_to: today() });
