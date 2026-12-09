@@ -20,10 +20,14 @@ export function LiveRefresh({ tables, filter, label = "Live" }: { tables: Table[
     const sb = supabaseBrowser();
     let ch: RealtimeChannel | null = null;
     let cancelled = false;
+    // Never refresh while offline: Next.js turns a failed refresh into a full page load, which
+    // would replace a page that works offline (stock counting) with the browser's error page.
+    // Changes missed meanwhile are picked up by one refresh when the connection returns.
     const bump = () => {
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => router.refresh(), 600);
+      timer.current = setTimeout(() => { if (navigator.onLine) router.refresh(); }, 600);
     };
+    window.addEventListener("online", bump);
     void (async () => {
       await authorizeRealtime(sb).catch(() => undefined);
       if (cancelled) return;
@@ -36,7 +40,11 @@ export function LiveRefresh({ tables, filter, label = "Live" }: { tables: Table[
       c = c.on("system", {}, (m: { status?: string }) => { if (m?.status === "error") setStatus("offline"); });
       ch = c.subscribe((s) => setStatus(s === "SUBSCRIBED" ? "live" : s === "CLOSED" || s === "CHANNEL_ERROR" || s === "TIMED_OUT" ? "offline" : "connecting"));
     })();
-    return () => { cancelled = true; if (timer.current) clearTimeout(timer.current); if (ch) void sb.removeChannel(ch); };
+    return () => {
+      cancelled = true; window.removeEventListener("online", bump);
+      if (timer.current) clearTimeout(timer.current);
+      if (ch) void sb.removeChannel(ch);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, router]);
 

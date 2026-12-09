@@ -1,17 +1,19 @@
-# Test report: POS application
+# Test report: POS and Inventory applications
 
-**Date:** 2026-12-09 · **Scope:** Application 1 (POS, Billing & Business Management) and
-the shared database · **Result: all automated tests pass.**
+**Date:** 2026-12-09 · **Scope:** Application 1 (POS, Billing & Business Management),
+Application 2 (Inventory & Stock Management) and the shared database · **Result: all
+automated tests pass.**
 
-All results below come from actual runs, made in one session after a restart of the database
-and app. Nothing was skipped, disabled or marked as expected-to-fail.
+All results below come from actual runs, made in one session after a clean `db reset` and a
+fresh production build of both apps. Nothing was skipped, disabled or marked as
+expected-to-fail.
 
 ## Environment
 
 | Item | Value |
 |---|---|
-| Database | Supabase local stack (CLI 2.122.1), PostgreSQL 17.11, all 10 migrations applied |
-| App | Next.js 15.5 production build (`next build` + `next start`), Node.js 22 |
+| Database | Supabase local stack (CLI 2.122.1), PostgreSQL 17.11, all 14 migrations applied |
+| Apps | Next.js 15.5 production builds (`next build` + `next start`): POS on :3000, Inventory on :3001, Node.js 22 |
 | Browser | Chromium via Playwright 1.63 (headless) |
 | Machine | Linux container, 4 vCPU, 15 GB RAM. Database, app and tests all on one machine. |
 
@@ -23,11 +25,14 @@ and app. Nothing was skipped, disabled or marked as expected-to-fail.
 | App unit tests (`apps/pos`) | `npm run test --workspace apps/pos` | **29 / 29 passed** |
 | TypeScript | `npm run typecheck --workspace apps/pos` | **no errors** |
 | ESLint (next/core-web-vitals, typescript) | `npm run lint --workspace apps/pos` | **no errors, no warnings** |
-| Database, security and concurrency | `npm run test:db` | **74 / 74 passed** |
-| Browser end-to-end | `npm run test:e2e` | **75 / 75 checks passed** (17 s) |
+| Inventory app unit tests (`apps/inventory`) | `npm run test --workspace apps/inventory` | **10 / 10 passed** |
+| TypeScript and ESLint (`apps/inventory`) | `typecheck`, `lint` | **no errors, no warnings** |
+| Database, security and concurrency (both apps) | `npm run test:db` | **122 / 122 passed** (74 POS + 48 inventory) |
+| Browser end-to-end, POS | `npm run test:e2e` | **75 / 75 checks passed** (17 s) |
+| Browser end-to-end, Inventory with POS | `npm run e2e:inventory --workspace tests` | **57 / 57 checks passed** (11 s), 5 runs in a row after the last fix |
 | Load (opt-in) | `npm run load --workspace tests` | **passed**: figures below |
 
-## Database tests (74)
+## Database tests: POS (74)
 
 | File | Tests | What is proven |
 |---|---|---|
@@ -103,7 +108,7 @@ and app. Nothing was skipped, disabled or marked as expected-to-fail.
 - No direct writes or deletes.
 - Every `SECURITY DEFINER` function pins `search_path`.
 
-## App unit tests (29)
+## POS app unit tests (29)
 
 | File | Tests | Covers |
 |---|---|---|
@@ -112,7 +117,7 @@ and app. Nothing was skipped, disabled or marked as expected-to-fail.
 | `lib/passwords.test.ts` | 2 | Password policy; 5,000 generated temporary passwords all meet it |
 | `lib/export.test.ts` | 2 | CSV quoting with numbers kept numeric; formula-like text neutralised (spreadsheet injection). XLSX output is checked in the browser tests. |
 
-## Browser end-to-end (75 checks)
+## Browser end-to-end: POS (75 checks)
 
 Each run creates a new business through the database and drives a real Chromium against the
 production build. Any JavaScript error, failed request (other than designed refusals) or
@@ -148,6 +153,58 @@ Content-Security-Policy violation fails the suite.
 
 Screenshots of every step are written to `tests/e2e/artifacts/` (not committed).
 
+## Database tests: Inventory (48)
+
+All run against the real shared database, through the same functions and RLS as the apps,
+with separate users per role.
+
+| File | Tests | What is proven |
+|---|---|---|
+| `inventory_stock.test.ts` | 18 | **POS integration:** each sale deducts exactly once (100 − 2 − 1 − 4 = 93) and a replayed sale deducts nothing; a product created in Inventory is sellable in the POS; an adjustment is what the POS sells against; a stock change reaches a signed-in client through Realtime. **Adjustments:** an operator's change waits for approval and is applied once; a rejected one changes nothing; approval limits; no stock below zero, no zero changes or missing reasons; movements can never be edited or deleted. **Damage:** sellable → damaged, lost leaves stock, disposal; an operator's report waits for approval and shows them no value; customer returns held for inspection, then released. **Counts:** 50/50, 30→28, 15→17 with a sale *during* the count (the sale is not a loss); a product in an open count cannot be adjusted or counted twice; partial counts; offline replays are duplicates and a second counter's different number is a conflict; rejected differences; a cashier cannot count. |
+| `inventory_purchasing.test.ts` | 17 | Placing an order never changes stock; only drafts are editable; cancelling needs a reason; duplicate lines, negative costs and fractional whole-unit quantities refused. Partial delivery with rejections adds only accepted units and keeps the order open; a fully rejected delivery adds nothing and can be closed; an order with no delivery can only be cancelled; replayed receipts add stock once; first receipt sets the average cost; receiving without an order needs purchase permission; supplier payments up to the receipt total. A receiving clerk receives without seeing or changing costs; a cashier can do neither. Supplier returns (owner immediate; manager's waits, rejection changes nothing). Cost changes need approval and keep an unchangeable history. Another business sees none of the suppliers, orders or receipts. |
+| `inventory_analytics.test.ts` | 13 | Overview shows real stock with purchase value separate from potential selling value, and hides every money figure without valuation permission; periods over a year refused. Product analytics with assumptions, no projection from too little history; revenue net of returned units on the same basis as units sold; revenue hidden without financial permission. Valuation at weighted average cost now and as at an earlier moment. Low-stock, overdue-delivery and unusual-sales alerts raised once and resolved. Supplier summary (purchases, payments, credits, owed). Bulk import: preview with row errors and nothing created; commit with new categories, costs and opening stock; per-column permissions. |
+
+## Inventory app unit tests (10)
+
+| File | Tests | Covers |
+|---|---|---|
+| `lib/count-queue.test.ts` | 3 | Offline count queue: recorded, duplicate and conflict answers clear entries, unanswered ones stay; a refused entry is never dropped; latest quantity per product |
+| `lib/import-parse.test.ts` | 3 | CSV parsing (quotes, CRLF, BOM), header mapping, unknown/missing columns, own template accepted |
+| `lib/passwords.test.ts` | 2 | Password policy and temporary passwords |
+| `lib/export.test.ts` | 2 | CSV quoting and spreadsheet-injection neutralising |
+
+## Browser end-to-end: Inventory with the POS (57 checks)
+
+One run creates a new business and drives **both** production builds in Chromium. The
+database is checked directly after each step, so a screen that only *looks* right fails.
+
+- Security headers; signed-out visitors are redirected to sign-in.
+- **Overview with real numbers:** 318 units, ₹26,200.00 at cost, one low-stock product.
+- **Live POS integration:** with a product page open in Inventory, 2 units are sold in the POS
+  UI. The Inventory page changes 40 → 38 **without a reload**; the database shows one
+  deduction; the movement history shows the sale.
+- **Purchasing:** supplier (invalid GSTIN refused); purchase order of ₹7,014.00 incl. GST;
+  stock **unchanged** after placing it. Partial receipt: 6 barcode scans count 6; 2 of 12 oil
+  rejected with a reason; supplier invoice attached. Stock rises by **accepted units only**
+  (rice 38 → 44, oil 3 → 13); order partially received; receipt ₹4,620.00; payment ₹2,000
+  recorded as partial; average cost ₹517.27.
+- **Stock count offline:** an entry typed while offline stays on the device, is sent once
+  on reconnect, and a reload does not duplicate it; a difference needs an explanation; the
+  count completes with 1 corrected (50 → 47) and 1 matched.
+- **Damage with a photo:** 1.5 kg of sugar moves to damaged; the photo is stored under the
+  business's folder and shown on the report.
+- **Stock operator:** forced password change; limited navigation; `/valuation` and
+  `/purchases` return 404; valuation and movement exports return 403; no cost figures on the
+  stock page; their adjustment waits for approval and the owner's approval applies it once
+  (44 → 43, ledger entry).
+- **Exports:** stock (PDF), movements (Excel), valuation (CSV), purchases (Excel), counts
+  (PDF) verified by file signature; an impossible date range returns 400.
+- **Import:** a file with errors lists them by row and column, blocks the import and saves
+  nothing; a corrected file imports with opening stock; **the POS finds the new product in
+  billing search.**
+- **Low stock → purchase order:** selected rows open a pre-filled order.
+- No unexpected JavaScript errors or failed requests for either user.
+
 ## Load test
 
 Many cashiers bill at once with 3-line bills drawn from the same 4 products. Each bill
@@ -164,7 +221,20 @@ A busy shop counter makes roughly one bill per minute, so these figures leave a 
 margin. They are from a single local machine; production latency will add the network
 round trip to the Supabase region.
 
-## Defects found and fixed during testing (this phase)
+## Defects found and fixed during testing (Inventory phase)
+
+| Defect | Fix | Regression test |
+|---|---|---|
+| **Live updates never arrived in either app's browser.** The realtime socket joined without the user's token, so RLS hid every row; the indicator still said "Live" | Both apps authorise the socket with the session before subscribing; a refused subscription shows "Not live" | e2e live POS sale (40 → 38 without reload) |
+| Fast barcode scans on goods receipt lost counts (6 scans → 4) and could add a product twice | Scans work on the latest lines, not a stale copy | e2e "six scans count six" |
+| A scanner typing the next code during a product lookup had that code erased (seen as 6 scans → 5, intermittently) | The scan box is cleared before the lookup, not after; known codes are remembered | e2e scans typed through the keyboard like a scanner, 5 consecutive passing runs |
+| The count page could turn into the browser's offline error page when the connection dropped just after an entry was saved: a page refresh started offline becomes a full page load | No refresh is started while offline; one refresh runs when the connection returns | e2e offline count, 5 consecutive passing runs |
+| A purchase order could get the same product twice from a double scan | Second add of the same product ignored | — (same pattern as above) |
+| A fully rejected delivery left the order impossible to close or cancel | Closing allowed once any delivery was recorded | `inventory_purchasing.test.ts` |
+| Product revenue counted returned units, unlike units sold | Revenue net of returned units, assumption stated | `inventory_analytics.test.ts` |
+| An export with an impossible custom date range was ignored instead of refused | Returns 400 | e2e exports |
+
+## Defects found and fixed during testing (POS phase)
 
 | Defect | Fix | Regression test |
 |---|---|---|
@@ -181,6 +251,10 @@ round trip to the Supabase region.
 
 - **Hosted deployment** (Supabase cloud + Vercel): not yet done; see
   [04-DEPLOYMENT.md](04-DEPLOYMENT.md) step 6 for the manual checks.
+- **Camera scanning** in the Inventory app (needs a real camera; the browser's barcode
+  detector is not available in headless Chromium). Keyboard-type scanning is tested.
+- **Inventory load:** concurrency of stock changes is covered by the POS load test and the
+  database's row locks; there is no separate load test of receipts and counts.
 - **Physical hardware:** barcode scanners (tested as keyboard input, which is how USB
   scanners behave) and thermal printers (the print layout is tested, the device is not).
 - Browsers other than Chromium, and small phone screens. The layout is responsive, but not

@@ -5,7 +5,7 @@ own accounts or decisions, and must be done before or at go-live.
 
 ## Built and verified (POS application)
 
-- [x] One Supabase schema for both apps, defined only by migrations (10 files; a clean
+- [x] One Supabase schema for both apps, defined only by migrations (14 files; a clean
       `db reset` applies them all)
 - [x] Row Level Security on every table; tenant isolation tested
 - [x] Roles and permissions enforced in the database; the cashier restrictions are tested in
@@ -25,9 +25,35 @@ own accounts or decisions, and must be done before or at go-live.
 - [x] Password policy (app and Auth), temporary passwords, sign-in limits, sign-in history
 - [x] Security headers including CSP; the service-role key is absent from the browser bundle
       (scanned)
-- [x] Type check, lint, 119 database and unit tests, 75 browser checks: all passing
+- [x] Type check, lint, database, unit and browser tests: all passing
       ([TEST-REPORT.md](TEST-REPORT.md))
 - [x] Documentation: README, installation, deployment, security, manuals, test report
+
+## Built and verified (Inventory application)
+
+- [x] Same database, accounts and permissions as the POS; no second stock table, no sync job
+- [x] Every stock change is a movement in the same transaction; movements and cost history
+      are append-only (tested)
+- [x] POS sale deducts once and appears live in Inventory (database and browser tested);
+      products created in Inventory are sold by the POS (tested)
+- [x] Suppliers (GSTIN check), purchase orders (stock unchanged until received), partial and
+      rejected deliveries, supplier invoices, payments, supplier returns
+- [x] Weighted average cost; valuation now and as at a past date; costs hidden without
+      permission (database and browser tested)
+- [x] Adjustments, damage (with photos), customer-return inspection, disposal, with
+      approval limits
+- [x] Stock counts: category, chosen products or all; offline entries synced once; conflicts
+      between counters; sales during a count are not counted as losses
+- [x] Low stock, out of stock, overdue delivery, unusual sales and stock discrepancy alerts;
+      reorder suggestions to a pre-filled purchase order
+- [x] Product analytics with stated assumptions; overview with purchase value, potential
+      selling value and damaged value kept apart
+- [x] 12 reports in PDF, Excel and CSV with permission checks; CSV/Excel import with preview
+      and error report
+- [x] USB/Bluetooth scanners (keyboard input) everywhere; camera scanning where the browser
+      supports it
+- [x] Environment template `apps/inventory/.env.example`; the service-role key is absent from
+      the browser bundle (scanned)
 
 ## Before go-live (owner / operator)
 
@@ -36,8 +62,10 @@ own accounts or decisions, and must be done before or at go-live.
 - [ ] `supabase db push` to the project
 - [ ] Auth settings as in [04-DEPLOYMENT.md §3](04-DEPLOYMENT.md#3-configure-supabase-auth-dashboard):
       sign-up off, minimum password length 10, letters and digits, site URL, rate limits
-- [ ] Create the Vercel project; set the 4 environment variables (service-role key marked
-      sensitive)
+- [ ] Create the Vercel project for the POS; set the 4 environment variables (service-role
+      key marked sensitive)
+- [ ] Create the second Vercel project for Inventory (`apps/inventory`) with the same 3
+      Supabase variables; add its address to Auth → Redirect URLs
 - [ ] Domain and HTTPS
 - [ ] Bootstrap the owner; store the password in a password manager
 - [ ] Business profile: legal name, address, state, GSTIN, invoice prefix (check them against
@@ -45,7 +73,11 @@ own accounts or decisions, and must be done before or at go-live.
 - [ ] **Accountant review** of GST rates, HSN codes, inclusive/exclusive settings and a sample
       GST report
 - [ ] Billing rules: discount limit, refund limit, cash tolerance, shift required, offline policy
-- [ ] Products imported with correct opening stock and cost
+- [ ] Products imported with correct opening stock and cost (Inventory → Products → Import)
+- [ ] Inventory rules: approval limits for adjustments, damage and counts; supplier-return
+      and cost-change approval; reorder cover days
+- [ ] Minimum stock and reorder quantity per product; suppliers entered
+- [ ] A first full stock count to confirm opening stock
 - [ ] Employees created with the correct roles; each has changed their temporary password
 - [ ] Run the manual checks in [04-DEPLOYMENT.md §6](04-DEPLOYMENT.md#6-check-the-deployment)
       on the live address
@@ -56,6 +88,8 @@ own accounts or decisions, and must be done before or at go-live.
 ## After go-live
 
 - [ ] Daily: Approvals, Alerts (especially refused offline bills), Reconciliation
+- [ ] Daily: Inventory → Alerts and Low Stock; receive deliveries against their orders
+- [ ] Monthly: a category stock count; Inventory Valuation export for the accountant
 - [ ] Monthly: export the GST and Summary reports for the accountant
 - [ ] Monthly: review employees; suspend anyone who has left
 - [ ] Quarterly: test restoring a Supabase backup into a scratch project
@@ -70,5 +104,13 @@ own accounts or decisions, and must be done before or at go-live.
 - App rate limits are per server instance
 - Offline bills cannot see other devices' stock until they sync (mitigated by the offline
   stock policy and the rejection review)
-- Purchases, suppliers, stock counts and adjustments come with the Inventory application
-  (next phase)
+- One location per business in the screens (the schema has locations; transfers between
+  locations are not built)
+- Inventory app has no offline mode except stock counting, and the count page must be opened
+  while online before the connection drops. If the connection drops at the exact moment the
+  page is refreshing, the page can fail to load; entries already saved stay on the device and
+  are sent when the page is opened again online
+- Camera scanning only where the browser has a barcode detector (Chrome/Edge on Android,
+  ChromeOS, macOS); a keyboard-type scanner works everywhere
+- Alerts are shown in the apps only; no email or SMS (would need an email/SMS provider account)
+- Valuation uses weighted average cost only (no FIFO or batch/expiry tracking)

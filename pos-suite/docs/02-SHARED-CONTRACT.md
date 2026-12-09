@@ -134,7 +134,10 @@ Nobody approves their own request except the owner.
 
 `inventory`, `products`, `sales`, `stock_counts` and `stock_count_items` are in the `supabase_realtime` publication. RLS
 applies to realtime. Apps treat events as "something changed — refetch"; displayed
-figures always come from a fresh query.
+figures always come from a fresh query. A client **must** authorise the realtime socket with the signed-in user's
+access token before subscribing (`authorizeRealtime()` in each app's
+`lib/supabase/client.ts`). Without it the socket joins as `anon`, RLS hides every row, and
+no event is ever delivered.
 
 ## 8. Inventory application objects (migrations 0011–0014)
 

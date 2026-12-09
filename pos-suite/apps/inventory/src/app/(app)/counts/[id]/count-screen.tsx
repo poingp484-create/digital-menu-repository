@@ -70,7 +70,7 @@ export function CountScreen({ countId, status, items, canCount, canManage }: { c
     finally {
       syncLock.current = false; setSyncing(false);
       await reload();
-      router.refresh();
+      if (navigator.onLine) router.refresh();   // a refresh that fails offline would reload the page
     }
   }, [countId, reload, router]);
 

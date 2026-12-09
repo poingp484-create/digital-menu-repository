@@ -147,7 +147,9 @@ export async function inventory(browser, biz) {
     await owner.waitForURL(/\/receiving\/new\?po=/);
     await owner.fill("#gr-inv", `FF/${biz.code}/1`);
     // 6 rice arrive; scanning counts +1 each time.
-    for (let i = 0; i < 6; i++) { await owner.getByLabel("Find product").fill("8901234500011"); await owner.keyboard.press("Enter"); }
+    // Typed like a keyboard-wedge scanner: digits then Enter, back to back, without waiting.
+    await owner.getByLabel("Find product").focus();
+    for (let i = 0; i < 6; i++) { await owner.keyboard.type("8901234500011"); await owner.keyboard.press("Enter"); }
     await owner.waitForFunction(() => document.querySelector('input[aria-label="Delivered quantity of Basmati Rice 5 kg"]')?.value === "6");
     check(true, "six scans count six rice delivered");
     await owner.getByLabel("Delivered quantity of Sunflower Oil 1 L").fill("12");
@@ -333,6 +335,16 @@ export async function inventory(browser, biz) {
     await owner.getByRole("button", { name: /Import 1 product/ }).click();
     await owner.waitForURL("**/products");
     check((await stockOf(biz, `JAM-${biz.code}`)).on_hand === 10, "imported product has opening stock 10");
+    // The POS sells what Inventory created: same products table, no copy.
+    const pos = await openPage(browser);
+    await step("POS finds imported product", pos, async () => {
+      await signInAt(pos, POS, biz.email, biz.password);
+      await pos.goto(`${POS}/billing`);
+      await pos.getByLabel("Search products").fill("Mixed Fruit");
+      await pos.getByRole("button", { name: /Mixed Fruit Jam/ }).first().waitFor();
+      check(true, "product imported in Inventory appears in POS billing search");
+    });
+    await pos.context().close();
   });
 
   await step("low stock to purchase order", current, async () => {

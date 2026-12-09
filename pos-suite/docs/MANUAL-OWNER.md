@@ -4,6 +4,9 @@ This manual is for the owner, administrators and managers. Cashiers have their o
 [Cashier manual](MANUAL-CASHIER.md). What you see depends on your role: the owner sees
 everything, and other roles see what **Settings → Roles & permissions** allows.
 
+Purchasing, receiving, stock counts, damaged goods and valuation are in the **Inventory app**,
+which uses the same sign-in and the same data: see the [Inventory manual](MANUAL-INVENTORY.md).
+
 ## First day setup
 
 1. **Settings → Business:**

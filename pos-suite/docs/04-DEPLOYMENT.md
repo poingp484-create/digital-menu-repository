@@ -2,7 +2,8 @@
 
 > **Status:** this system has **not been deployed** yet. Deployment needs accounts owned by
 > the business (Supabase and Vercel, plus a domain if wanted). The steps below have been
-> written against the code in this repository. Steps 1–3 use the same migrations and
+> written against the code in this repository. They cover both applications: the POS and
+> the Inventory app are two Vercel projects on **one** Supabase project. Steps 1–3 use the same migrations and
 > settings that the local tests run on. Steps 4–6 (hosting) have not been run, so check
 > each result as you go.
 
@@ -11,7 +12,7 @@
 | Service | Plan for a real shop | Indicative price | Why |
 |---|---|---|---|
 | Supabase | **Pro** | about US$25/month per organisation | Daily backups, no pausing. The free plan pauses after a week without use and has no backups, so it is not suitable for sales records. |
-| Vercel | **Pro** | about US$20/month per member | The Hobby plan is for non-commercial use only. |
+| Vercel | **Pro** | about US$20/month per member | The Hobby plan is for non-commercial use only. One team plan hosts both apps (two projects). |
 | Domain (optional) | — | about ₹800–1,500/year | e.g. `pos.yourshop.in` |
 
 Prices change. Check the providers' pricing pages before signing up. Nothing in this system
@@ -40,7 +41,7 @@ npx supabase db push
 
 `db push` applies every file in `supabase/migrations/` in order. These are the same migrations
 the test suite runs on. They create all tables, Row Level Security policies, functions, grants
-and the private `expense-receipts` storage bucket. Run it again whenever new migrations are
+and the private storage buckets (`expense-receipts`, `product-images`, `damage-photos`, `purchase-invoices`). Run it again whenever new migrations are
 added; files that were already applied are skipped.
 
 **Do not** edit tables, policies or functions in the Supabase dashboard. Every schema change
@@ -59,7 +60,8 @@ without reviewing `supabase config diff` first.
 | Sign In / Providers → Email | Confirm email | Off. Employees are created already confirmed. |
 | Sign In / Providers → Email | Minimum password length | **10** |
 | Sign In / Providers → Email | Password requirements | **Letters and digits** |
-| URL Configuration | Site URL | your app address, e.g. `https://pos.yourshop.in` |
+| URL Configuration | Site URL | your POS address, e.g. `https://pos.yourshop.in` |
+| URL Configuration | Redirect URLs | add the Inventory address too, e.g. `https://stock.yourshop.in/**` |
 | Rate Limits | Sign-ins/sign-ups, token refreshes | See the note below. |
 | Attack Protection | Leaked password protection (if your plan has it) | On |
 
@@ -104,6 +106,24 @@ The script prints the owner's password **once**. Sign in and keep it in a passwo
    and the installable app need HTTPS.
 6. Region: set **Functions region** to Mumbai (`bom1`) to sit next to the database.
 
+## 5b. Deploy the Inventory app to Vercel
+
+Repeat step 5 as a **second Vercel project** from the same repository:
+
+1. **Root Directory:** `pos-suite/apps/inventory`. Same install settings as the POS.
+2. **Environment Variables:** the **same** `NEXT_PUBLIC_SUPABASE_URL`,
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` as the POS (it is the same
+   database). It does not use `NEXT_PUBLIC_APP_URL`.
+3. Domain, for example `stock.yourshop.in`. Functions region Mumbai (`bom1`).
+
+There is no sync job, queue or webhook to configure between the two apps: a POS sale changes
+the shared stock row inside the same database transaction, and the Inventory screens receive
+the change through Supabase Realtime (on by default in hosted projects).
+
+**Email alerts** are not set up. Alerts appear in the app (**Alerts**) only. Sending them by
+email would need an email service (for example Resend or Amazon SES, which have free tiers and
+paid plans) and its API key; nothing has been configured or signed up for.
+
 ## 6. Check the deployment
 
 Do these by hand on the live address, with a test product, before the shop uses it:
@@ -120,6 +140,17 @@ Do these by hand on the live address, with a test product, before the shop uses 
 7. In the browser's developer tools, check that no response or JavaScript file contains the
    service-role key.
 
+Then the Inventory app:
+
+8. Sign in to the Inventory app as the owner. Open a product under **Inventory**; the header
+   must say **Live**. Sell that product in the POS in another window: the Inventory page must
+   update within a few seconds without reloading, and **Stock Movements** must show the sale once.
+9. Create a supplier and a purchase order. Stock must **not** change. Receive part of it with
+   one unit rejected: stock rises by the accepted units only.
+10. Add a stock operator in **Employees**. Signed in as them, **Inventory Valuation** and
+    **Purchases** must not exist (page not found) and no cost appears on product pages. An
+    adjustment they make must wait in **Approvals**.
+
 Then work through [CHECKLIST.md](CHECKLIST.md).
 
 ## Updating
@@ -127,7 +158,7 @@ Then work through [CHECKLIST.md](CHECKLIST.md).
 1. Merge the change.
 2. Run `npx supabase db push` **before** the new app version goes live, if the change has
    migrations. Migrations here only add or extend; they keep the previous app version working.
-3. Vercel deploys from the main branch. Open devices pick up the new version on their next
+3. Vercel deploys both apps from the main branch. Open devices pick up the new version on their next
    page load. Bills that are still queued offline keep their identifiers and sync as normal.
 
 ## Backups and recovery
@@ -144,5 +175,5 @@ If the service-role key may have leaked:
 
 1. In Supabase, rotate the key under **Project Settings → API**. With the newer API keys,
    create a new secret key and delete the old one.
-2. Update `SUPABASE_SERVICE_ROLE_KEY` in Vercel and redeploy.
+2. Update `SUPABASE_SERVICE_ROLE_KEY` in **both** Vercel projects and redeploy both.
 3. Review **Activity Logs** and Supabase's Auth logs for the exposure period.

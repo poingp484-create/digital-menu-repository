@@ -60,7 +60,7 @@ export function InventoryRules({ s, tenantId }: { s: Rules; tenantId: string }) 
           <Field label="Unusual sales alert: today's units above × the daily average" htmlFor="st-mult" error={err.mult ?? undefined} hint="Average over the previous 28 days">
             <Input id="st-mult" inputMode="decimal" value={v.unusual_sales_multiplier} onChange={set("unusual_sales_multiplier")} className="w-28" />
           </Field>
-          <p className="text-sm text-ink-2 sm:col-span-2">Low-stock, out-of-stock, overdue-delivery, unusual-sales and count-difference alerts appear in the app. Email alerts are not set up: sending email needs an email service account (most have a free tier, paid above it) and its API key on the server. Ask for it to be configured if you want email.</p>
+          <p className="text-sm text-ink-2 sm:col-span-2">Low-stock, out-of-stock, overdue-delivery, unusual-sales and stock-discrepancy alerts appear in the app. Email alerts are not set up: sending email needs an email service account (most have a free tier, paid above it) and its API key on the server. Ask for it to be configured if you want email.</p>
         </CardBody>
       </Card>
       <div className="flex justify-end"><Button type="submit" disabled={!ok || pending}>Save settings</Button></div>

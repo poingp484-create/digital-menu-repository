@@ -1,6 +1,8 @@
 # Installation guide (local / development)
 
-This guide gets the POS running on one computer with a local Supabase. To put it online for a
+This guide gets both applications running on one computer with a local Supabase: the POS
+(port 3000) and the Inventory app (port 3001). They share **one database**: there is nothing to
+copy or synchronise between them. To put it online for a
 shop, follow the [Deployment guide](04-DEPLOYMENT.md).
 
 ## 1. Requirements
@@ -65,7 +67,20 @@ SUPABASE_SERVICE_ROLE_KEY=<SERVICE_ROLE_KEY from supabase status>
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-`.env.local` is ignored by git. Do not commit it.
+Then the Inventory app, with **the same** URL and keys (it is the same database):
+
+```bash
+cp apps/inventory/.env.example apps/inventory/.env.local
+```
+
+```
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<ANON_KEY from supabase status>
+SUPABASE_SERVICE_ROLE_KEY=<SERVICE_ROLE_KEY from supabase status>
+```
+
+`.env.local` is ignored by git. Do not commit it. The `NEXT_PUBLIC_` values are built into the
+browser code, so set them **before** `npm run build`; after changing them, build again.
 
 ## 5. Create the business and its owner
 
@@ -89,7 +104,9 @@ SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<service role key>
 | `--legal-name` | no | name printed on invoices; defaults to `--business` |
 | `--password` | no | at least 12 characters with letters and a number; if left out, a strong one is generated and printed **once** |
 
-Everyone else (managers, cashiers and so on) is added by the owner from **Employees** in the app.
+Everyone else (managers, cashiers, inventory managers, stock operators and so on) is added by the
+owner from **Employees** in either app. One account signs in to both apps; what each person can
+open depends on their role.
 
 ## 6. Run the app
 
@@ -101,11 +118,15 @@ npm run build --workspace apps/pos
 npm run start --workspace apps/pos
 ```
 
-For development with live reload:
+The Inventory app, in a second terminal:
 
 ```bash
-npm run dev --workspace apps/pos
+npm run build --workspace apps/inventory
+npm run start --workspace apps/inventory      # http://localhost:3001
 ```
+
+For development with live reload: `npm run dev --workspace apps/pos` (port 3000) and
+`npm run dev --workspace apps/inventory` (port 3001).
 
 Open http://localhost:3000 and sign in as the owner. Then, in order:
 
@@ -117,13 +138,23 @@ Open http://localhost:3000 and sign in as the owner. Then, in order:
 5. **Employees:** add staff. Each new employee gets a temporary password and must choose
    their own at first sign-in.
 
+Then, in the Inventory app (http://localhost:3001), as the owner:
+
+1. **Settings → Inventory rules:** approval limits for adjustments, damage and counts, whether
+   supplier returns and cost changes need approval, cover days for reorder suggestions.
+2. **Suppliers:** add suppliers (GSTIN optional, checked if entered).
+3. **Products → Import** to load many products from CSV or Excel (preview and error report
+   before anything is saved), or set minimum stock and reorder quantities per product.
+
 ## 7. Run the tests
 
 ```bash
 npm run test:shared                    # GST and money maths
 npm run test --workspace apps/pos      # app unit tests
+npm run test --workspace apps/inventory  # inventory app unit tests
 npm run test:db                        # database tests (needs the local Supabase running)
-npm run test:e2e                       # browser tests (needs the production build running on :3000)
+npm run test:e2e                       # POS browser tests (needs the POS production build on :3000)
+npm run e2e:inventory --workspace tests  # inventory browser tests (needs both apps: :3000 and :3001)
 ```
 
 The browser tests use the Chromium that Playwright provides. On a new machine, install it once:
@@ -132,7 +163,8 @@ The browser tests use the Chromium that Playwright provides. On a new machine, i
 npx playwright install chromium
 ```
 
-To test against another address, set `BASE_URL`, for example `BASE_URL=http://localhost:3001 npm run test:e2e`.
+To test against other addresses, set `BASE_URL` (POS) and `INV_BASE_URL` (Inventory), for
+example `BASE_URL=https://pos-staging.example.com npm run test:e2e`.
 
 ## Troubleshooting
 
@@ -143,4 +175,6 @@ To test against another address, set `BASE_URL`, for example `BASE_URL=http://lo
 | Billing says "start a shift" | The business requires an open shift to bill. Use **My Shift → Start shift**. |
 | Offline billing does nothing | The service worker runs only in a production build (`build` + `start`), over HTTPS or on `localhost`. |
 | `Docker daemon not running` | Start Docker Desktop, then `npm run db:start`. |
-| Port 54321 or 3000 already in use | Stop the other program, or `npx supabase stop` and start again. |
+| Port 54321, 3000 or 3001 already in use | Stop the other program, or `npx supabase stop` and start again. After rebuilding an app, stop its old server first: an old server keeps serving the previous build and pages fail with "Loading chunk failed". |
+| Inventory pages say "Not live: reload for changes" | The realtime connection was refused or dropped. Data is still correct after a reload. Check that the Supabase URL in `.env.local` is reachable from the browser. |
+| Camera button missing on the scan field | Camera scanning uses the browser's barcode detector (Chrome/Edge on Android, ChromeOS, macOS). Elsewhere use a USB or Bluetooth scanner, which types like a keyboard. |

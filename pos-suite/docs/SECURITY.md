@@ -1,6 +1,6 @@
 # Security
 
-How the POS protects the business's data, what has been tested, and what remains the
+How the POS and Inventory applications protect the business's data, what has been tested, and what remains the
 operator's responsibility. To report a vulnerability, contact the business owner privately;
 do not open a public issue.
 
@@ -101,13 +101,50 @@ do not open a public issue.
 - The service worker never caches API responses or other origins. Offline bills are kept in
   the browser's IndexedDB for this site only.
 
+## Inventory application
+
+The Inventory app uses the same database, the same accounts and the same rules as the POS.
+It adds no second copy of stock and no service of its own.
+
+- **One source of stock.** Stock lives only in `inventory` and changes only through database
+  functions that write an `inventory_movements` row in the same transaction. Movements can
+  never be updated or deleted, not even with the service role (tested). Corrections are new,
+  reversing movements.
+- **Costs are a separate permission.** Purchase costs, movement unit costs and damaged-stock
+  values sit in separate tables (`product_costs`, `inventory_movement_costs`,
+  `damaged_goods_costs`) readable only with *view purchase costs*. Stock value, valuation and
+  revenue need *inventory valuation* or financial permissions. A stock operator, cashier or
+  receiving clerk gets quantities only; their pages and exports carry no money figures (tested
+  in the database and in the browser).
+- **Purchasing is restricted.** Purchase orders, receipt values, supplier payments and
+  supplier returns need *manage purchases*; prices on an order need *view costs* too. A
+  receiving clerk receives against an order through functions that never return costs.
+  Receiving without an order needs both.
+- **Approvals.** Adjustments, damage reports, count differences, supplier returns and cost
+  changes above the business's limits wait for an approver. The owner is never held; anyone
+  without *approve* always is. Nobody approves their own request, and each request is applied
+  exactly once.
+- **Files.** Damage photos (`damage-photos`: JPEG, PNG or WebP, up to 5 MB) and supplier
+  invoices (`purchase-invoices`: PDF or image, up to 10 MB) are private buckets with the size and
+  type enforced by storage. Files must sit under the tenant's folder, and the database refuses
+  paths outside it. They open only through short-lived signed URLs.
+- **Restricted pages and exports.** Pages a role cannot use answer "not found". Report
+  exports check the same permission as the report and answer 403 (tested for valuation and
+  movements as a stock operator). Imports re-check permissions **per column**: costs, opening
+  stock and supplier links are refused without the matching permission.
+- **Live updates respect RLS.** The realtime connection is authorised with the signed-in
+  user's token, so it delivers only rows the user may read. A refused subscription shows
+  "Not live" instead of pretending to be live.
+- **Idempotency.** Goods receipts and returns carry a client transaction id, and offline count
+  entries a device entry id. A retried request is applied once (tested).
+
 ## Known limits and operator responsibilities
 
 | Item | Detail |
 |---|---|
 | Rate limits are per server instance | On serverless hosting each instance counts separately. Supabase Auth's own limits still apply. For stronger protection, add an edge rate limit (e.g. Vercel Firewall) on `/login`. |
 | `script-src 'unsafe-inline'` | Needed for Next.js inline bootstrap scripts without a per-request nonce. All other sources are restricted. |
-| Offline data on the device | Queued offline bills sit in the browser until they sync. Use device screen locks, and do not bill offline on shared personal devices. |
+| Offline data on the device | Queued offline bills and stock-count entries sit in the browser until they sync. Use device screen locks, and do not bill offline on shared personal devices. |
 | Service-role key | Lives only in the hosting provider's encrypted settings. Rotate it if exposure is suspected (see [Deployment](04-DEPLOYMENT.md#rotating-keys)). |
 | Multi-factor sign-in | Not enabled. Recommended for owner and admin accounts in a later phase. |
 | Backups | Supabase Pro daily backups. Test a restore before relying on it. |
@@ -124,7 +161,11 @@ do not open a public issue.
   - RLS is enabled on every table;
   - no direct writes or deletes;
   - every `SECURITY DEFINER` function pins `search_path`.
-- Browser tests (`tests/e2e`): restricted pages return 404 for a cashier, the sign-in
-  lockout works, the security headers are sent, and the offline cache is cleared on sign-out.
+- `tests/inventory_*.test.ts`, 48 tests, including tenant isolation for suppliers, orders and
+  receipts; cost and revenue hiding by permission; receiving without costs; append-only
+  movements and cost history; and per-column import permissions.
+- Browser tests (`tests/e2e`): restricted pages return 404 for a cashier and a stock
+  operator, restricted exports return 403, the sign-in lockout works, both apps send the
+  security headers, and the offline cache is cleared on sign-out.
 
 Results: [TEST-REPORT.md](TEST-REPORT.md).

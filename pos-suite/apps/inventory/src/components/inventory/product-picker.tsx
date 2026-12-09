@@ -56,17 +56,32 @@ export function ProductPicker({ onPick, trackedOnly = true, restrictTo, placehol
     return () => clearTimeout(t);
   }, [q, trackedOnly, restrictTo]);
 
-  function pick(p: PickedProduct) {
+  const known = useRef(new Map<string, PickedProduct>());
+
+  function choose(p: PickedProduct) {
     if (restrictTo && !restrictTo.has(p.id)) { toast.error(`${p.name} is not part of this list.`); return; }
     onPick(p);
+  }
+  function pick(p: PickedProduct) {
+    choose(p);
     setQ(""); setResults([]); setOpen(false);
   }
 
+  // A scanner types the next code while this lookup is still running, so the box is cleared
+  // *before* the lookup and the code is kept here; clearing afterwards would erase the next scan.
   async function onEnter() {
-    const exact = await findByCode(q, { trackedOnly });
-    if (exact) return pick(exact);
-    if (results[active]) return pick(results[active]);
-    if (clean(q)) toast.error("No product matches that code.");
+    const code = clean(q);
+    const fallback = results[active];
+    setQ(""); setResults([]); setOpen(false);
+    if (!code) return;
+    let exact = known.current.get(code.toLowerCase()) ?? null;
+    if (!exact) {
+      exact = await findByCode(code, { trackedOnly });
+      if (exact) known.current.set(code.toLowerCase(), exact);
+    }
+    if (exact) return choose(exact);
+    if (fallback) return choose(fallback);
+    toast.error(`No product matches ${code}.`);
   }
 
   return (

@@ -217,6 +217,10 @@ Inventory app: event → refetch quantities from the database (router.refresh) �
 
 ## (I) Development milestones
 
+**Status (2026-12-09):** phases 1–12 are done and tested ([TEST-REPORT.md](TEST-REPORT.md)).
+Phase 13 is done as far as it can be without the owner's accounts: the
+[deployment guide](04-DEPLOYMENT.md) covers both apps, and **nothing has been deployed**.
+
 | Phase | Content |
 |---|---|
 | 1–2 | Inspect, this document, contract update |
@@ -238,8 +242,8 @@ The same as the POS, and nothing new: GitHub, the **same** Supabase project, and
 Vercel project for `apps/inventory`.
 
 Optional email notifications for low stock need an email provider (e.g. an SMTP service),
-which is not set up. The setting exists, but **no email is sent** until a provider is
-configured; in-app alerts work without it.
+which is not set up. **No email is sent**: there is no email setting, and **Settings →
+Inventory rules** says so. In-app alerts work without it.
 
 ## (K) Estimated costs
 
