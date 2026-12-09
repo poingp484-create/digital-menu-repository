@@ -1,4 +1,4 @@
-# Shared Backend Contract v1 (POS ⇄ Inventory)
+# Shared Backend Contract v2 (POS ⇄ Inventory)
 
 **Both applications use this one Supabase project and these migrations.** Neither app
 may create its own copy of any table below, keep its own stock counter, or write a
@@ -13,7 +13,8 @@ same commit.
 | tenants, business_profiles, tenant_settings, locations, registers | shared (settings.manage) | both |
 | users, permissions, role_permissions, user_permission_overrides | shared (employees.manage / owner) | both |
 | product_categories, products | shared (products.manage) — usually Inventory | both |
-| product_costs | Inventory (receiving, `product_set_cost`) | users with `products.view_cost` |
+| product_costs | Inventory (receiving, `product_cost_change`, `product_set_cost`, import) | users with `products.view_cost` |
+| product_cost_history | append-only; written by a trigger on `product_costs` | users with `products.view_cost` |
 | inventory | **nobody directly** — only `apply_stock_movement()` via business functions | both |
 | inventory_movements | append-only; written by `apply_stock_movement()` | `inventory.view_movements` |
 | sales, sale_items, payments | POS (`pos_create_sale`) | POS; Inventory analytics |
@@ -21,7 +22,7 @@ same commit.
 | shifts, cash_movements, cash_reconciliations, expenses | POS | POS |
 | approval_requests, approval_actions | shared queue | both |
 | audit_logs, alerts | append-only / shared | both |
-| suppliers, purchase_orders, goods_receipts, stock_counts, stock_adjustments, damaged_goods (+ items) | **Inventory app (reserved names)** | Inventory |
+| suppliers, product_suppliers, purchase_orders, goods_receipts, supplier_payments, supplier_returns, stock_counts, stock_count_entries, stock_adjustments, damaged_goods (+ items) | Inventory app, through its RPCs (§8) | Inventory |
 
 ## 2. Identifiers and types
 
@@ -72,7 +73,8 @@ same commit.
 | correction_reversal | any | ± | Inventory, `reverses_movement_id` required |
 
 Every movement row stores previous and resulting quantity of its bucket, unit cost
-(weighted average at the time), reference type/id/number, user and time.
+(the actual cost for purchase receipts and costed opening stock, otherwise the weighted average
+at the time; readable only through the `inventory_movement_costs` view), reference type/id/number, user and time.
 `inventory_movements` rejects UPDATE, DELETE and TRUNCATE.
 
 ### The stock primitive (internal)
@@ -99,12 +101,17 @@ quantities, then call `apply_stock_movement` for each change, inside one functio
 | `shift_start`, `shift_summary`, `shift_close`, `cash_record_movement` | cash |
 | `expense_create`, `expense_update`, `expense_void` | expenses |
 | `pos_record_offline_rejection`, `pos_resolve_offline_rejection` | offline sync |
-| `inventory_set_opening_stock`, `product_set_cost` | initial stock and cost |
+| `inventory_set_opening_stock`, `product_set_cost` | initial stock and cost (`product_set_cost` raises `APPROVAL_REQUIRED` when the caller's cost change needs approval; use `product_cost_change`) |
+| `product_import`, `product_suppliers_set`, `product_cost_change` | Inventory: products |
+| `purchase_order_save`, `purchase_order_set_status`, `receiving_open_orders`, `receiving_order_lines`, `goods_receipt_create`, `goods_receipt_record_payment`, `supplier_return_create` | Inventory: purchasing and receiving |
+| `stock_adjustment_request`, `damage_report`, `damaged_dispose`, `inspection_release` | Inventory: stock changes |
+| `stock_count_start`, `stock_count_record`, `stock_count_resolve`, `stock_count_submit`, `stock_count_cancel` | Inventory: physical counts |
+| `inventory_overview`, `inventory_product_analytics`, `inventory_valuation`, `inventory_refresh_alerts`, `report_supplier_summary` | Inventory: dashboards, analytics, valuation |
 | `admin_register_employee`, `admin_update_employee`, `admin_set_employee_status`, `admin_change_permissions`, `owner_set_role_permission`, `update_my_profile`, `log_login_success` | people |
 | `report_summary`, `report_timeseries`, `report_employee_performance`, `report_product_performance`, `report_expense_breakdown`, `report_operational_status` | reporting |
 
-`tests/privileges.test.ts` fails if any other function becomes callable. The Inventory
-app adds its functions to that allowlist in the same commit as its migration.
+`tests/privileges.test.ts` fails if any other function becomes callable. New functions
+are added to that allowlist in the same commit as their migration.
 
 Service-role only: `bootstrap_tenant`, `log_login_failure`.
 
@@ -125,14 +132,48 @@ Nobody approves their own request except the owner.
 
 ## 7. Realtime
 
-`inventory`, `products` and `sales` are in the `supabase_realtime` publication. RLS
+`inventory`, `products`, `sales`, `stock_counts` and `stock_count_items` are in the `supabase_realtime` publication. RLS
 applies to realtime. Apps treat events as "something changed — refetch"; displayed
 figures always come from a fresh query.
 
-## 8. Reserved for the Inventory application (not yet created)
+## 8. Inventory application objects (migrations 0011–0014)
 
-`suppliers`, `product_suppliers`, `purchase_orders`, `purchase_order_items`,
-`goods_receipts`, `goods_receipt_items`, `stock_counts`, `stock_count_items`,
-`stock_adjustments`, `damaged_goods`. Valuation method: weighted average cost
-(`tenant_settings.valuation_method`), maintained in `product_costs.average_cost` when
-goods are received: `new_avg = (on_hand × avg + received × unit_cost) / (on_hand + received)`.
+Tables: `suppliers`, `product_suppliers`, `purchase_orders`, `purchase_order_items`,
+`goods_receipts`, `goods_receipt_items`, `supplier_payments`, `supplier_returns`,
+`supplier_return_items`, `stock_adjustments`, `damaged_goods`, `stock_counts`,
+`stock_count_items`, `stock_count_entries`, `product_cost_history`. Document rows are
+never deleted (draft purchase-order lines excepted); clients write them only through
+the RPCs in §5. Purchase documents are visible only with `purchases.manage`; receiving
+staff use `receiving_*`, which return no costs.
+
+Rules every caller can rely on:
+
+- **Stock rises only on receipt.** Creating or placing a purchase order writes no
+  movement. `goods_receipt_create` adds accepted units only (received − rejected), is
+  idempotent on `client_txn_id`, and refuses receiving more than was ordered.
+- **Valuation: perpetual weighted average.** On each receipt
+  `new_avg = (Q × avg + q × c) / (Q + q)` with Q = all physical units of the product
+  (on hand + damaged + pending inspection, all locations); if Q ≤ 0 the new average is c.
+  Every change to `product_costs.average_cost` is appended to `product_cost_history`
+  with its source (`product_created`, `opening_stock`, `purchase_receipt`, `import`,
+  `manual`, `approval`). Historical valuation = ledger quantities at the moment ×
+  the cost in force at that moment.
+- **Approvals** (`stock_adjustment`, `damage_writeoff`, `stock_count_variance`,
+  `supplier_return`, `cost_change`): the owner never needs one; a user without
+  `approvals.decide` always does; an approver needs one above
+  `stock_adjustment_approval_qty` / `damage_writeoff_approval_value` (0 = always), or
+  when `supplier_return_requires_approval` / `cost_change_requires_approval` is on.
+  Rejection or cancellation changes no stock.
+- **Counts are movement-aware.** A line's system quantity is the on-hand quantity at the
+  moment it was counted, rebuilt from the ledger, so sales during a count are not
+  reported as losses; the correction applied is `counted − system`. A product is in at
+  most one open count and cannot be adjusted meanwhile. Count entries are idempotent
+  by `entry_id`; a different quantity from a different person is a conflict to settle,
+  never an overwrite.
+- **Money is permission-gated.** Costs and values need `products.view_cost` or
+  `inventory.valuation`; revenue in analytics needs `reports.financial` or
+  `inventory.valuation`.
+
+Settings added to `tenant_settings`: `supplier_return_requires_approval`,
+`cost_change_requires_approval`, `reorder_cover_days`, `unusual_sales_multiplier`.
+Storage buckets (private, per-tenant folder): `purchase-invoices`, `damage-photos`.

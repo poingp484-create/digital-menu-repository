@@ -53,9 +53,9 @@ isOneToOne: false
                   ]
                 },"approval_requests": {
                   Row: {
-                    "amount": number | null,"consumed_at": string | null,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"entity_id": string | null,"entity_type": string | null,"id": string,"payload": NonNullable<Json>,"reason": string,"requested_by": string,"result": Json | null,"status": Database["public"]['Enums']["approval_status"],"tenant_id": string,"type": Database["public"]['Enums']["approval_type"],"approval_apply_cash_discrepancy": Json | null,"approval_apply_permission_change": Json | null,"approval_apply_refund": Json | null,"approval_apply_sale_cancellation": Json | null
+                    "amount": number | null,"consumed_at": string | null,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"entity_id": string | null,"entity_type": string | null,"id": string,"payload": NonNullable<Json>,"reason": string,"requested_by": string,"result": Json | null,"status": Database["public"]['Enums']["approval_status"],"tenant_id": string,"type": Database["public"]['Enums']["approval_type"],"approval_apply_cash_discrepancy": Json | null,"approval_apply_cost_change": Json | null,"approval_apply_damage_writeoff": Json | null,"approval_apply_permission_change": Json | null,"approval_apply_refund": Json | null,"approval_apply_sale_cancellation": Json | null,"approval_apply_stock_adjustment": Json | null,"approval_apply_stock_count_variance": Json | null,"approval_apply_supplier_return": Json | null
                   }
-                  ComputedFields: "approval_apply_cash_discrepancy" | "approval_apply_permission_change" | "approval_apply_refund" | "approval_apply_sale_cancellation"
+                  ComputedFields: "approval_apply_cash_discrepancy" | "approval_apply_cost_change" | "approval_apply_damage_writeoff" | "approval_apply_permission_change" | "approval_apply_refund" | "approval_apply_sale_cancellation" | "approval_apply_stock_adjustment" | "approval_apply_stock_count_variance" | "approval_apply_supplier_return"
                   Insert: {
                     "amount"?: number | null,"consumed_at"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"entity_id"?: string | null,"entity_type"?: string | null,"id"?: string,"payload"?: NonNullable<Json>,"reason": string,"requested_by": string,"result"?: Json | null,"status"?: Database["public"]['Enums']["approval_status"],"tenant_id": string,"type": Database["public"]['Enums']["approval_type"]
                   }
@@ -237,6 +237,56 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
+                },"damaged_goods": {
+                  Row: {
+                    "approval_request_id": string | null,"category": string,"created_at": string,"damage_number": string,"description": string,"group_id": string | null,"id": string,"image_paths": (string)[],"location_id": string,"product_id": string,"quantity": number,"recorded_at": string | null,"reported_by": string,"responsible_user_id": string | null,"status": string,"tenant_id": string,"value_at_cost": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approval_request_id"?: string | null,"category": string,"created_at"?: string,"damage_number": string,"description": string,"group_id"?: string | null,"id"?: string,"image_paths"?: (string)[],"location_id": string,"product_id": string,"quantity": number,"recorded_at"?: string | null,"reported_by": string,"responsible_user_id"?: string | null,"status"?: string,"tenant_id": string,"value_at_cost"?: number | null
+                  }
+                  Update: {
+                    "approval_request_id"?: string | null,"category"?: string,"created_at"?: string,"damage_number"?: string,"description"?: string,"group_id"?: string | null,"id"?: string,"image_paths"?: (string)[],"location_id"?: string,"product_id"?: string,"quantity"?: number,"recorded_at"?: string | null,"reported_by"?: string,"responsible_user_id"?: string | null,"status"?: string,"tenant_id"?: string,"value_at_cost"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "damaged_goods_approval_request_id_fkey"
+      columns: ["approval_request_id"]
+isOneToOne: false
+      referencedRelation: "approval_requests"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "damaged_goods_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "damaged_goods_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "damaged_goods_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "damaged_goods_tenant_id_responsible_user_id_fkey"
+      columns: ["tenant_id","responsible_user_id"]
+isOneToOne: false
+      referencedRelation: "staff_directory"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "damaged_goods_tenant_id_responsible_user_id_fkey"
+      columns: ["tenant_id","responsible_user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
                 },"default_role_permissions": {
                   Row: {
                     "permission": string,"role": Database["public"]['Enums']["app_role"]
@@ -358,6 +408,88 @@ isOneToOne: false
       columns: ["tenant_id","shift_id"]
 isOneToOne: false
       referencedRelation: "shifts"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"goods_receipt_items": {
+                  Row: {
+                    "accepted_qty": number,"goods_receipt_id": string,"gst_rate": number,"id": string,"line_no": number,"line_tax": number,"line_value": number,"movement_id": string | null,"po_item_id": string | null,"product_id": string,"received_qty": number,"reject_reason": string | null,"rejected_qty": number,"tenant_id": string,"unit_cost": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accepted_qty": number,"goods_receipt_id": string,"gst_rate": number,"id"?: string,"line_no": number,"line_tax": number,"line_value": number,"movement_id"?: string | null,"po_item_id"?: string | null,"product_id": string,"received_qty": number,"reject_reason"?: string | null,"rejected_qty": number,"tenant_id": string,"unit_cost": number
+                  }
+                  Update: {
+                    "accepted_qty"?: number,"goods_receipt_id"?: string,"gst_rate"?: number,"id"?: string,"line_no"?: number,"line_tax"?: number,"line_value"?: number,"movement_id"?: string | null,"po_item_id"?: string | null,"product_id"?: string,"received_qty"?: number,"reject_reason"?: string | null,"rejected_qty"?: number,"tenant_id"?: string,"unit_cost"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goods_receipt_items_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movement_costs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goods_receipt_items_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goods_receipt_items_tenant_id_goods_receipt_id_fkey"
+      columns: ["tenant_id","goods_receipt_id"]
+isOneToOne: false
+      referencedRelation: "goods_receipts"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "goods_receipt_items_tenant_id_po_item_id_fkey"
+      columns: ["tenant_id","po_item_id"]
+isOneToOne: false
+      referencedRelation: "purchase_order_items"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "goods_receipt_items_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"goods_receipts": {
+                  Row: {
+                    "amount_paid": number,"attachment_path": string | null,"client_txn_id": string,"grand_total": number,"grn_number": string,"id": string,"location_id": string,"notes": string,"payment_status": string,"purchase_order_id": string | null,"received_at": string,"received_by": string,"subtotal": number,"supplier_id": string,"supplier_invoice_date": string | null,"supplier_invoice_number": string,"tax_total": number,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paid"?: number,"attachment_path"?: string | null,"client_txn_id": string,"grand_total"?: number,"grn_number": string,"id"?: string,"location_id": string,"notes"?: string,"payment_status"?: string,"purchase_order_id"?: string | null,"received_at"?: string,"received_by": string,"subtotal"?: number,"supplier_id": string,"supplier_invoice_date"?: string | null,"supplier_invoice_number"?: string,"tax_total"?: number,"tenant_id": string
+                  }
+                  Update: {
+                    "amount_paid"?: number,"attachment_path"?: string | null,"client_txn_id"?: string,"grand_total"?: number,"grn_number"?: string,"id"?: string,"location_id"?: string,"notes"?: string,"payment_status"?: string,"purchase_order_id"?: string | null,"received_at"?: string,"received_by"?: string,"subtotal"?: number,"supplier_id"?: string,"supplier_invoice_date"?: string | null,"supplier_invoice_number"?: string,"tax_total"?: number,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goods_receipts_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goods_receipts_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "goods_receipts_tenant_id_purchase_order_id_fkey"
+      columns: ["tenant_id","purchase_order_id"]
+isOneToOne: false
+      referencedRelation: "purchase_orders"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "goods_receipts_tenant_id_supplier_id_fkey"
+      columns: ["tenant_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
       referencedColumns: ["tenant_id","id"]
     }
                   ]
@@ -575,6 +707,26 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
+                },"product_cost_history": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"id": string,"new_cost": number,"previous_cost": number | null,"product_id": string,"reference_id": string | null,"reference_type": string | null,"source": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"new_cost": number,"previous_cost"?: number | null,"product_id": string,"reference_id"?: string | null,"reference_type"?: string | null,"source": string,"tenant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"new_cost"?: number,"previous_cost"?: number | null,"product_id"?: string,"reference_id"?: string | null,"reference_type"?: string | null,"source"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "product_cost_history_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
                 },"product_costs": {
                   Row: {
                     "average_cost": number,"last_purchase_cost": number | null,"product_id": string,"tenant_id": string,"updated_at": string
@@ -595,11 +747,37 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
-                },"products": {
+                },"product_suppliers": {
                   Row: {
-                    "allow_fractional_qty": boolean,"barcode": string | null,"brand": string,"category_id": string | null,"created_at": string,"created_by": string | null,"description": string,"gst_rate": number,"hsn_sac": string | null,"id": string,"image_path": string | null,"min_stock_level": number,"name": string,"price_includes_tax": boolean,"reorder_quantity": number,"selling_price": number,"sku": string,"status": Database["public"]['Enums']["product_status"],"tenant_id": string,"track_inventory": boolean,"unit": string,"updated_at": string
+                    "created_at": string,"id": string,"is_preferred": boolean,"product_id": string,"supplier_id": string,"supplier_sku": string,"tenant_id": string
                   }
                   ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"is_preferred"?: boolean,"product_id": string,"supplier_id": string,"supplier_sku"?: string,"tenant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"is_preferred"?: boolean,"product_id"?: string,"supplier_id"?: string,"supplier_sku"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "product_suppliers_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "product_suppliers_tenant_id_supplier_id_fkey"
+      columns: ["tenant_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"products": {
+                  Row: {
+                    "allow_fractional_qty": boolean,"barcode": string | null,"brand": string,"category_id": string | null,"created_at": string,"created_by": string | null,"description": string,"gst_rate": number,"hsn_sac": string | null,"id": string,"image_path": string | null,"min_stock_level": number,"name": string,"price_includes_tax": boolean,"reorder_quantity": number,"selling_price": number,"sku": string,"status": Database["public"]['Enums']["product_status"],"tenant_id": string,"track_inventory": boolean,"unit": string,"updated_at": string,"inv_net_price": number | null
+                  }
+                  ComputedFields: "inv_net_price"
                   Insert: {
                     "allow_fractional_qty"?: boolean,"barcode"?: string | null,"brand"?: string,"category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string,"gst_rate"?: number,"hsn_sac"?: string | null,"id"?: string,"image_path"?: string | null,"min_stock_level"?: number,"name": string,"price_includes_tax"?: boolean,"reorder_quantity"?: number,"selling_price": number,"sku": string,"status"?: Database["public"]['Enums']["product_status"],"tenant_id": string,"track_inventory"?: boolean,"unit"?: string,"updated_at"?: string
                   }
@@ -619,6 +797,64 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "tenants"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"purchase_order_items": {
+                  Row: {
+                    "gst_rate": number,"id": string,"line_no": number,"ordered_qty": number,"product_id": string,"purchase_order_id": string,"received_qty": number,"rejected_qty": number,"tenant_id": string,"unit_cost": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "gst_rate"?: number,"id"?: string,"line_no": number,"ordered_qty": number,"product_id": string,"purchase_order_id": string,"received_qty"?: number,"rejected_qty"?: number,"tenant_id": string,"unit_cost": number
+                  }
+                  Update: {
+                    "gst_rate"?: number,"id"?: string,"line_no"?: number,"ordered_qty"?: number,"product_id"?: string,"purchase_order_id"?: string,"received_qty"?: number,"rejected_qty"?: number,"tenant_id"?: string,"unit_cost"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_order_items_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "purchase_order_items_tenant_id_purchase_order_id_fkey"
+      columns: ["tenant_id","purchase_order_id"]
+isOneToOne: false
+      referencedRelation: "purchase_orders"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"purchase_orders": {
+                  Row: {
+                    "close_reason": string | null,"closed_at": string | null,"created_at": string,"created_by": string,"expected_date": string | null,"id": string,"location_id": string,"notes": string,"order_date": string,"ordered_at": string | null,"po_number": string,"status": string,"supplier_id": string,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "close_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by": string,"expected_date"?: string | null,"id"?: string,"location_id": string,"notes"?: string,"order_date"?: string,"ordered_at"?: string | null,"po_number": string,"status"?: string,"supplier_id": string,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "close_reason"?: string | null,"closed_at"?: string | null,"created_at"?: string,"created_by"?: string,"expected_date"?: string | null,"id"?: string,"location_id"?: string,"notes"?: string,"order_date"?: string,"ordered_at"?: string | null,"po_number"?: string,"status"?: string,"supplier_id"?: string,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "purchase_orders_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "purchase_orders_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "purchase_orders_tenant_id_supplier_id_fkey"
+      columns: ["tenant_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["tenant_id","id"]
     }
                   ]
                 },"refund_items": {
@@ -869,16 +1105,296 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
-                },"tenant_settings": {
+                },"stock_adjustments": {
                   Row: {
-                    "cash_discrepancy_threshold": number,"damage_writeoff_approval_value": number,"discount_approval_percent": number,"low_stock_email_enabled": boolean,"offline_billing_enabled": boolean,"offline_stock_policy": string,"refund_approval_amount": number,"require_approval_permission_changes": boolean,"require_shift_for_billing": boolean,"stock_adjustment_approval_qty": number,"tenant_id": string,"updated_at": string,"valuation_method": string
+                    "adjustment_number": string,"applied_at": string | null,"applied_by": string | null,"applied_previous_qty": number | null,"applied_resulting_qty": number | null,"approval_request_id": string | null,"bucket": Database["public"]['Enums']["stock_bucket"],"created_at": string,"id": string,"location_id": string,"movement_id": string | null,"previous_qty": number,"product_id": string,"proposed_qty": number,"quantity": number,"reason": string,"reason_code": string,"requested_by": string,"status": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cash_discrepancy_threshold"?: number,"damage_writeoff_approval_value"?: number,"discount_approval_percent"?: number,"low_stock_email_enabled"?: boolean,"offline_billing_enabled"?: boolean,"offline_stock_policy"?: string,"refund_approval_amount"?: number,"require_approval_permission_changes"?: boolean,"require_shift_for_billing"?: boolean,"stock_adjustment_approval_qty"?: number,"tenant_id": string,"updated_at"?: string,"valuation_method"?: string
+                    "adjustment_number": string,"applied_at"?: string | null,"applied_by"?: string | null,"applied_previous_qty"?: number | null,"applied_resulting_qty"?: number | null,"approval_request_id"?: string | null,"bucket"?: Database["public"]['Enums']["stock_bucket"],"created_at"?: string,"id"?: string,"location_id": string,"movement_id"?: string | null,"previous_qty": number,"product_id": string,"proposed_qty": number,"quantity": number,"reason": string,"reason_code": string,"requested_by": string,"status"?: string,"tenant_id": string
                   }
                   Update: {
-                    "cash_discrepancy_threshold"?: number,"damage_writeoff_approval_value"?: number,"discount_approval_percent"?: number,"low_stock_email_enabled"?: boolean,"offline_billing_enabled"?: boolean,"offline_stock_policy"?: string,"refund_approval_amount"?: number,"require_approval_permission_changes"?: boolean,"require_shift_for_billing"?: boolean,"stock_adjustment_approval_qty"?: number,"tenant_id"?: string,"updated_at"?: string,"valuation_method"?: string
+                    "adjustment_number"?: string,"applied_at"?: string | null,"applied_by"?: string | null,"applied_previous_qty"?: number | null,"applied_resulting_qty"?: number | null,"approval_request_id"?: string | null,"bucket"?: Database["public"]['Enums']["stock_bucket"],"created_at"?: string,"id"?: string,"location_id"?: string,"movement_id"?: string | null,"previous_qty"?: number,"product_id"?: string,"proposed_qty"?: number,"quantity"?: number,"reason"?: string,"reason_code"?: string,"requested_by"?: string,"status"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_adjustments_approval_request_id_fkey"
+      columns: ["approval_request_id"]
+isOneToOne: false
+      referencedRelation: "approval_requests"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movement_costs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_adjustments_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "stock_adjustments_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"stock_count_entries": {
+                  Row: {
+                    "counted_at": string,"counted_qty": number,"device_id": string | null,"device_time": string | null,"entered_by": string,"id": string,"is_resolution": boolean,"item_id": string,"received_at": string,"stock_count_id": string,"system_qty": number,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "counted_at": string,"counted_qty": number,"device_id"?: string | null,"device_time"?: string | null,"entered_by": string,"id": string,"is_resolution"?: boolean,"item_id": string,"received_at"?: string,"stock_count_id": string,"system_qty": number,"tenant_id": string
+                  }
+                  Update: {
+                    "counted_at"?: string,"counted_qty"?: number,"device_id"?: string | null,"device_time"?: string | null,"entered_by"?: string,"id"?: string,"is_resolution"?: boolean,"item_id"?: string,"received_at"?: string,"stock_count_id"?: string,"system_qty"?: number,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_count_entries_tenant_id_item_id_fkey"
+      columns: ["tenant_id","item_id"]
+isOneToOne: false
+      referencedRelation: "stock_count_items"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "stock_count_entries_tenant_id_stock_count_id_fkey"
+      columns: ["tenant_id","stock_count_id"]
+isOneToOne: false
+      referencedRelation: "stock_counts"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"stock_count_items": {
+                  Row: {
+                    "conflict": boolean,"counted_at": string | null,"counted_by": string | null,"counted_qty": number | null,"explanation": string | null,"id": string,"is_active": boolean,"location_id": string,"movement_id": string | null,"product_id": string,"status": string,"stock_count_id": string,"system_qty": number | null,"tenant_id": string,"variance": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "conflict"?: boolean,"counted_at"?: string | null,"counted_by"?: string | null,"counted_qty"?: number | null,"explanation"?: string | null,"id"?: string,"is_active"?: boolean,"location_id": string,"movement_id"?: string | null,"product_id": string,"status"?: string,"stock_count_id": string,"system_qty"?: number | null,"tenant_id": string,"variance"?: never
+                  }
+                  Update: {
+                    "conflict"?: boolean,"counted_at"?: string | null,"counted_by"?: string | null,"counted_qty"?: number | null,"explanation"?: string | null,"id"?: string,"is_active"?: boolean,"location_id"?: string,"movement_id"?: string | null,"product_id"?: string,"status"?: string,"stock_count_id"?: string,"system_qty"?: number | null,"tenant_id"?: string,"variance"?: never
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_count_items_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movement_costs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_count_items_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_count_items_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "stock_count_items_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "stock_count_items_tenant_id_stock_count_id_fkey"
+      columns: ["tenant_id","stock_count_id"]
+isOneToOne: false
+      referencedRelation: "stock_counts"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"stock_counts": {
+                  Row: {
+                    "approval_request_id": string | null,"category_id": string | null,"completed_at": string | null,"count_number": string,"id": string,"location_id": string,"note": string,"scope": string,"started_at": string,"started_by": string,"status": string,"submitted_at": string | null,"submitted_by": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approval_request_id"?: string | null,"category_id"?: string | null,"completed_at"?: string | null,"count_number": string,"id"?: string,"location_id": string,"note"?: string,"scope": string,"started_at"?: string,"started_by": string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"tenant_id": string
+                  }
+                  Update: {
+                    "approval_request_id"?: string | null,"category_id"?: string | null,"completed_at"?: string | null,"count_number"?: string,"id"?: string,"location_id"?: string,"note"?: string,"scope"?: string,"started_at"?: string,"started_by"?: string,"status"?: string,"submitted_at"?: string | null,"submitted_by"?: string | null,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "stock_counts_approval_request_id_fkey"
+      columns: ["approval_request_id"]
+isOneToOne: false
+      referencedRelation: "approval_requests"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_counts_tenant_id_category_id_fkey"
+      columns: ["tenant_id","category_id"]
+isOneToOne: false
+      referencedRelation: "product_categories"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "stock_counts_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_counts_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"supplier_payments": {
+                  Row: {
+                    "amount": number,"created_at": string,"created_by": string,"goods_receipt_id": string,"id": string,"method": string,"note": string,"paid_on": string,"reference": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"created_by": string,"goods_receipt_id": string,"id"?: string,"method": string,"note"?: string,"paid_on": string,"reference"?: string,"tenant_id": string
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"created_by"?: string,"goods_receipt_id"?: string,"id"?: string,"method"?: string,"note"?: string,"paid_on"?: string,"reference"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_payments_tenant_id_goods_receipt_id_fkey"
+      columns: ["tenant_id","goods_receipt_id"]
+isOneToOne: false
+      referencedRelation: "goods_receipts"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"supplier_return_items": {
+                  Row: {
+                    "bucket": Database["public"]['Enums']["stock_bucket"],"id": string,"line_no": number,"movement_id": string | null,"product_id": string,"quantity": number,"supplier_return_id": string,"tenant_id": string,"unit_cost": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": Database["public"]['Enums']["stock_bucket"],"id"?: string,"line_no": number,"movement_id"?: string | null,"product_id": string,"quantity": number,"supplier_return_id": string,"tenant_id": string,"unit_cost"?: number | null
+                  }
+                  Update: {
+                    "bucket"?: Database["public"]['Enums']["stock_bucket"],"id"?: string,"line_no"?: number,"movement_id"?: string | null,"product_id"?: string,"quantity"?: number,"supplier_return_id"?: string,"tenant_id"?: string,"unit_cost"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_return_items_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movement_costs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_return_items_movement_id_fkey"
+      columns: ["movement_id"]
+isOneToOne: false
+      referencedRelation: "inventory_movements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_return_items_tenant_id_product_id_fkey"
+      columns: ["tenant_id","product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "supplier_return_items_tenant_id_supplier_return_id_fkey"
+      columns: ["tenant_id","supplier_return_id"]
+isOneToOne: false
+      referencedRelation: "supplier_returns"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"supplier_returns": {
+                  Row: {
+                    "approval_request_id": string | null,"client_txn_id": string,"completed_at": string | null,"created_at": string,"credit_value": number | null,"goods_receipt_id": string | null,"id": string,"location_id": string,"reason": string,"requested_by": string,"return_number": string,"status": string,"supplier_id": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approval_request_id"?: string | null,"client_txn_id": string,"completed_at"?: string | null,"created_at"?: string,"credit_value"?: number | null,"goods_receipt_id"?: string | null,"id"?: string,"location_id": string,"reason": string,"requested_by": string,"return_number": string,"status"?: string,"supplier_id": string,"tenant_id": string
+                  }
+                  Update: {
+                    "approval_request_id"?: string | null,"client_txn_id"?: string,"completed_at"?: string | null,"created_at"?: string,"credit_value"?: number | null,"goods_receipt_id"?: string | null,"id"?: string,"location_id"?: string,"reason"?: string,"requested_by"?: string,"return_number"?: string,"status"?: string,"supplier_id"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "supplier_returns_approval_request_id_fkey"
+      columns: ["approval_request_id"]
+isOneToOne: false
+      referencedRelation: "approval_requests"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_returns_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "supplier_returns_tenant_id_goods_receipt_id_fkey"
+      columns: ["tenant_id","goods_receipt_id"]
+isOneToOne: false
+      referencedRelation: "goods_receipts"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "supplier_returns_tenant_id_location_id_fkey"
+      columns: ["tenant_id","location_id"]
+isOneToOne: false
+      referencedRelation: "locations"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "supplier_returns_tenant_id_supplier_id_fkey"
+      columns: ["tenant_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
+                },"suppliers": {
+                  Row: {
+                    "active": boolean,"address": string,"contact_person": string,"created_at": string,"created_by": string | null,"email": string,"gstin": string | null,"id": string,"name": string,"notes": string,"phone": string,"state_code": string | null,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"address"?: string,"contact_person"?: string,"created_at"?: string,"created_by"?: string | null,"email"?: string,"gstin"?: string | null,"id"?: string,"name": string,"notes"?: string,"phone"?: string,"state_code"?: string | null,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "active"?: boolean,"address"?: string,"contact_person"?: string,"created_at"?: string,"created_by"?: string | null,"email"?: string,"gstin"?: string | null,"id"?: string,"name"?: string,"notes"?: string,"phone"?: string,"state_code"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "suppliers_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"tenant_settings": {
+                  Row: {
+                    "cash_discrepancy_threshold": number,"cost_change_requires_approval": boolean,"damage_writeoff_approval_value": number,"discount_approval_percent": number,"low_stock_email_enabled": boolean,"offline_billing_enabled": boolean,"offline_stock_policy": string,"refund_approval_amount": number,"reorder_cover_days": number,"require_approval_permission_changes": boolean,"require_shift_for_billing": boolean,"stock_adjustment_approval_qty": number,"supplier_return_requires_approval": boolean,"tenant_id": string,"unusual_sales_multiplier": number,"updated_at": string,"valuation_method": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cash_discrepancy_threshold"?: number,"cost_change_requires_approval"?: boolean,"damage_writeoff_approval_value"?: number,"discount_approval_percent"?: number,"low_stock_email_enabled"?: boolean,"offline_billing_enabled"?: boolean,"offline_stock_policy"?: string,"refund_approval_amount"?: number,"reorder_cover_days"?: number,"require_approval_permission_changes"?: boolean,"require_shift_for_billing"?: boolean,"stock_adjustment_approval_qty"?: number,"supplier_return_requires_approval"?: boolean,"tenant_id": string,"unusual_sales_multiplier"?: number,"updated_at"?: string,"valuation_method"?: string
+                  }
+                  Update: {
+                    "cash_discrepancy_threshold"?: number,"cost_change_requires_approval"?: boolean,"damage_writeoff_approval_value"?: number,"discount_approval_percent"?: number,"low_stock_email_enabled"?: boolean,"offline_billing_enabled"?: boolean,"offline_stock_policy"?: string,"refund_approval_amount"?: number,"reorder_cover_days"?: number,"require_approval_permission_changes"?: boolean,"require_shift_for_billing"?: boolean,"stock_adjustment_approval_qty"?: number,"supplier_return_requires_approval"?: boolean,"tenant_id"?: string,"unusual_sales_multiplier"?: number,"updated_at"?: string,"valuation_method"?: string
                   }
                   Relationships: [
                     {
@@ -958,7 +1474,27 @@ isOneToOne: false
                 }
           }
           Views: {
-            "inventory_movement_costs": {
+            "damaged_goods_costs": {
+                  Row: {
+                    "id": string,"tenant_id": string,"value_at_cost": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                           "id"?: string | null,"tenant_id"?: string | null,"value_at_cost"?: number | null
+                         }
+                        Update: {
+                           "id"?: string | null,"tenant_id"?: string | null,"value_at_cost"?: number | null
+                         }
+                        Relationships: [
+                    {
+      foreignKeyName: "damaged_goods_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"inventory_movement_costs": {
                   Row: {
                     "created_at": string,"id": string,"movement_type": Database["public"]['Enums']["movement_type"],"product_id": string,"quantity": number,"tenant_id": string,"unit_cost": number | null
                   }
@@ -1106,6 +1642,12 @@ isOneToOne: false
 "approval_apply_cash_discrepancy":
 { Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
                            },
+"approval_apply_cost_change":
+{ Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
+                           },
+"approval_apply_damage_writeoff":
+{ Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
+                           },
 "approval_apply_permission_change":
 { Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
                            },
@@ -1113,6 +1655,15 @@ isOneToOne: false
 { Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
                            },
 "approval_apply_sale_cancellation":
+{ Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
+                           },
+"approval_apply_stock_adjustment":
+{ Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
+                           },
+"approval_apply_stock_count_variance":
+{ Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
+                           },
+"approval_apply_supplier_return":
 { Args: { "p_req": Omit<Database["public"]['Tables']["approval_requests"]['Row'], Database["public"]['Tables']["approval_requests"]['ComputedFields']> }; Returns: Json
                            },
 "approval_cancel":
@@ -1231,6 +1782,39 @@ isOneToOne: false
 "current_tenant_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"damage_report":
+{ Args: { "p": Json }; Returns: Json
+                           },
+"damaged_dispose":
+{ Args: { "p_product_id": string,"p_quantity": number,"p_reason": string }; Returns: {
+              "approval_request_id": string | null,
+"bucket": Database["public"]['Enums']["stock_bucket"],
+"created_at": string,
+"created_by": string | null,
+"group_id": string | null,
+"id": string,
+"location_id": string,
+"movement_type": Database["public"]['Enums']["movement_type"],
+"previous_qty": number,
+"product_id": string,
+"quantity": number,
+"reason": string | null,
+"reference_id": string | null,
+"reference_number": string | null,
+"reference_type": string | null,
+"resulting_qty": number,
+"reverses_movement_id": string | null,
+"sale_id": string | null,
+"sale_item_id": string | null,
+"tenant_id": string,
+"unit_cost": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "inventory_movements"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "discount_request":
 { Args: { "p_cart_summary"?: Json,"p_max_discount_amount": number,"p_reason": string }; Returns: {
               "amount": number | null,
@@ -1390,8 +1974,206 @@ isOneToOne: false
 "fiscal_year_code":
 { Args: { "p_at"?: string }; Returns: string
                            },
+"goods_receipt_create":
+{ Args: { "p": Json }; Returns: Json
+                           },
+"goods_receipt_record_payment":
+{ Args: { "p_amount": number,"p_goods_receipt_id": string,"p_method": string,"p_note"?: string,"p_paid_on": string,"p_reference": string }; Returns: {
+              "amount_paid": number,
+"attachment_path": string | null,
+"client_txn_id": string,
+"grand_total": number,
+"grn_number": string,
+"id": string,
+"location_id": string,
+"notes": string,
+"payment_status": string,
+"purchase_order_id": string | null,
+"received_at": string,
+"received_by": string,
+"subtotal": number,
+"supplier_id": string,
+"supplier_invoice_date": string | null,
+"supplier_invoice_number": string,
+"tax_total": number,
+"tenant_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "goods_receipts"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "has_permission":
 { Args: { "p_permission": string }; Returns: boolean
+                           },
+"inspection_release":
+{ Args: { "p_note"?: string,"p_product_id": string,"p_quantity": number,"p_to": string }; Returns: Json
+                           },
+"inv_apply_adjustment":
+{ Args: { "p_approval_id": string,"p_id": string }; Returns: {
+              "adjustment_number": string,
+"applied_at": string | null,
+"applied_by": string | null,
+"applied_previous_qty": number | null,
+"applied_resulting_qty": number | null,
+"approval_request_id": string | null,
+"bucket": Database["public"]['Enums']["stock_bucket"],
+"created_at": string,
+"id": string,
+"location_id": string,
+"movement_id": string | null,
+"previous_qty": number,
+"product_id": string,
+"proposed_qty": number,
+"quantity": number,
+"reason": string,
+"reason_code": string,
+"requested_by": string,
+"status": string,
+"tenant_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "stock_adjustments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"inv_apply_count_lines":
+{ Args: { "p_approval_id": string,"p_count_id": string,"p_item_ids": (string)[] }; Returns: number
+                           },
+"inv_apply_damage":
+{ Args: { "p_approval_id": string,"p_id": string }; Returns: {
+              "approval_request_id": string | null,
+"category": string,
+"created_at": string,
+"damage_number": string,
+"description": string,
+"group_id": string | null,
+"id": string,
+"image_paths": (string)[],
+"location_id": string,
+"product_id": string,
+"quantity": number,
+"recorded_at": string | null,
+"reported_by": string,
+"responsible_user_id": string | null,
+"status": string,
+"tenant_id": string,
+"value_at_cost": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "damaged_goods"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"inv_apply_supplier_return":
+{ Args: { "p_approval_id": string,"p_id": string }; Returns: {
+              "approval_request_id": string | null,
+"client_txn_id": string,
+"completed_at": string | null,
+"created_at": string,
+"credit_value": number | null,
+"goods_receipt_id": string | null,
+"id": string,
+"location_id": string,
+"reason": string,
+"requested_by": string,
+"return_number": string,
+"status": string,
+"supplier_id": string,
+"tenant_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "supplier_returns"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"inv_check_qty":
+{ Args: { "p_allow_zero"?: boolean,"p_product": Omit<Database["public"]['Tables']["products"]['Row'], Database["public"]['Tables']["products"]['ComputedFields']>,"p_qty": number }; Returns: undefined
+                           },
+"inv_check_range":
+{ Args: { "p_from": string,"p_to": string }; Returns: undefined
+                           },
+"inv_day_start":
+{ Args: { "p_day": string }; Returns: string
+                           },
+"inv_default_location":
+{ Args: { "p_tenant_id": string }; Returns: string
+                           },
+"inv_needs_approval":
+{ Args: { "p_kind": string,"p_size"?: number }; Returns: boolean
+                           },
+"inv_net_price":
+{ Args: { "p": Omit<Database["public"]['Tables']["products"]['Row'], Database["public"]['Tables']["products"]['ComputedFields']> }; Returns: number
+                           },
+"inv_on_hand_at":
+{ Args: { "p_at": string,"p_location_id": string,"p_product_id": string }; Returns: number
+                           },
+"inv_parse_bool":
+{ Args: { "p": string,"p_default": boolean }; Returns: boolean
+                           },
+"inv_product":
+{ Args: { "p_allow_archived"?: boolean,"p_product_id": string,"p_tenant_id": string }; Returns: {
+              "allow_fractional_qty": boolean,
+"barcode": string | null,
+"brand": string,
+"category_id": string | null,
+"created_at": string,
+"created_by": string | null,
+"description": string,
+"gst_rate": number,
+"hsn_sac": string | null,
+"id": string,
+"image_path": string | null,
+"min_stock_level": number,
+"name": string,
+"price_includes_tax": boolean,
+"reorder_quantity": number,
+"selling_price": number,
+"sku": string,
+"status": Database["public"]['Enums']["product_status"],
+"tenant_id": string,
+"track_inventory": boolean,
+"unit": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "products"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"inv_receive_cost":
+{ Args: { "p_cost": number,"p_product_id": string,"p_qty": number,"p_ref_id": string,"p_ref_type": string,"p_tenant_id": string }; Returns: number
+                           },
+"inv_set_average_cost":
+{ Args: { "p_cost": number,"p_product_id": string,"p_ref": string,"p_source": string }; Returns: {
+              "average_cost": number,
+"last_purchase_cost": number | null,
+"product_id": string,
+"tenant_id": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "product_costs"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"inv_today":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"inventory_overview":
+{ Args: { "p_category_id"?: string,"p_from": string,"p_to": string }; Returns: Json
+                           },
+"inventory_product_analytics":
+{ Args: { "p_category_id"?: string,"p_from": string,"p_to": string }; Returns: Json
+                           },
+"inventory_refresh_alerts":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "inventory_set_opening_stock":
 { Args: { "p_location_id"?: string,"p_product_id": string,"p_quantity": number,"p_unit_cost"?: number }; Returns: {
@@ -1412,6 +2194,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"inventory_valuation":
+{ Args: { "p_as_of"?: string }; Returns: Json
+                           },
 "lock_inventory_rows":
 { Args: { "p_location_id": string,"p_product_ids": (string)[] }; Returns: undefined
                            },
@@ -1463,6 +2248,12 @@ isOneToOne: false
 "pos_resolve_offline_rejection":
 { Args: { "p_id": string,"p_resolution": string }; Returns: undefined
                            },
+"product_cost_change":
+{ Args: { "p_cost": number,"p_product_id": string,"p_reason": string }; Returns: Json
+                           },
+"product_import":
+{ Args: { "p_commit"?: boolean,"p_rows": Json }; Returns: Json
+                           },
 "product_set_cost":
 { Args: { "p_cost": number,"p_product_id": string,"p_reason": string }; Returns: {
               "average_cost": number,
@@ -1477,8 +2268,69 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"product_suppliers_set":
+{ Args: { "p_links": Json,"p_product_id": string }; Returns: number
+                           },
+"purchase_order_save":
+{ Args: { "p": Json }; Returns: {
+              "close_reason": string | null,
+"closed_at": string | null,
+"created_at": string,
+"created_by": string,
+"expected_date": string | null,
+"id": string,
+"location_id": string,
+"notes": string,
+"order_date": string,
+"ordered_at": string | null,
+"po_number": string,
+"status": string,
+"supplier_id": string,
+"tenant_id": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "purchase_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"purchase_order_set_status":
+{ Args: { "p_action": string,"p_id": string,"p_reason"?: string }; Returns: {
+              "close_reason": string | null,
+"closed_at": string | null,
+"created_at": string,
+"created_by": string,
+"expected_date": string | null,
+"id": string,
+"location_id": string,
+"notes": string,
+"order_date": string,
+"ordered_at": string | null,
+"po_number": string,
+"status": string,
+"supplier_id": string,
+"tenant_id": string,
+"updated_at": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "purchase_orders"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "raise_alert":
 { Args: { "p_dedupe_key": string,"p_entity_id"?: string,"p_entity_type"?: string,"p_message": string,"p_severity"?: string,"p_tenant_id": string,"p_title": string,"p_type": string }; Returns: undefined
+                           },
+"receiving_open_orders":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "expected_date": string,"id": string,"open_lines": number,"order_date": string,"po_number": string,"status": string,"supplier_id": string,"supplier_name": string
+            }[]
+                           },
+"receiving_order_lines":
+{ Args: { "p_po_id": string }; Returns: {
+              "allow_fractional_qty": boolean,"barcode": string,"name": string,"ordered_qty": number,"po_item_id": string,"product_id": string,"received_qty": number,"rejected_qty": number,"remaining_qty": number,"sku": string,"unit": string
+            }[]
                            },
 "record_own_password_change":
 { Args: Record<PropertyKey, never>; Returns: undefined
@@ -1525,6 +2377,9 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "report_summary":
+{ Args: { "p_from": string,"p_to": string }; Returns: Json
+                           },
+"report_supplier_summary":
 { Args: { "p_from": string,"p_to": string }; Returns: Json
                            },
 "report_timeseries":
@@ -1607,6 +2462,88 @@ isOneToOne: false
       } },
 "shift_summary":
 { Args: { "p_shift_id"?: string }; Returns: Json
+                           },
+"stock_adjustment_request":
+{ Args: { "p_bucket"?: string,"p_product_id": string,"p_quantity": number,"p_reason": string,"p_reason_code": string }; Returns: Json
+                           },
+"stock_count_cancel":
+{ Args: { "p_count_id": string,"p_reason": string }; Returns: {
+              "approval_request_id": string | null,
+"category_id": string | null,
+"completed_at": string | null,
+"count_number": string,
+"id": string,
+"location_id": string,
+"note": string,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"tenant_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "stock_counts"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"stock_count_record":
+{ Args: { "p_count_id": string,"p_entries": Json }; Returns: Json
+                           },
+"stock_count_resolve":
+{ Args: { "p_counted_qty": number,"p_item_id": string,"p_note": string }; Returns: {
+              "conflict": boolean,
+"counted_at": string | null,
+"counted_by": string | null,
+"counted_qty": number | null,
+"explanation": string | null,
+"id": string,
+"is_active": boolean,
+"location_id": string,
+"movement_id": string | null,
+"product_id": string,
+"status": string,
+"stock_count_id": string,
+"system_qty": number | null,
+"tenant_id": string,
+"variance": number | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "stock_count_items"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"stock_count_start":
+{ Args: { "p_category_id"?: string,"p_note"?: string,"p_product_ids"?: (string)[],"p_scope": string }; Returns: {
+              "approval_request_id": string | null,
+"category_id": string | null,
+"completed_at": string | null,
+"count_number": string,
+"id": string,
+"location_id": string,
+"note": string,
+"scope": string,
+"started_at": string,
+"started_by": string,
+"status": string,
+"submitted_at": string | null,
+"submitted_by": string | null,
+"tenant_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "stock_counts"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"stock_count_submit":
+{ Args: { "p_count_id": string,"p_explanations"?: Json }; Returns: Json
+                           },
+"supplier_return_create":
+{ Args: { "p": Json }; Returns: Json
                            },
 "update_my_profile":
 { Args: { "p_full_name": string,"p_phone": string }; Returns: {

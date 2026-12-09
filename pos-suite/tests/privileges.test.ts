@@ -20,6 +20,13 @@ export const CLIENT_RPC_ALLOWLIST = [
   "product_set_cost", "record_own_password_change", "refund_preview", "refund_request", "report_employee_performance", "report_expense_breakdown",
   "report_gst", "report_operational_status", "report_product_performance", "report_summary", "report_timeseries",
   "require_permission", "sale_cancel", "sale_document", "shift_close", "shift_start", "shift_summary", "update_my_profile",
+  // Inventory application (migrations 1100–1400)
+  "damage_report", "damaged_dispose", "goods_receipt_create", "goods_receipt_record_payment", "inspection_release",
+  "inventory_overview", "inventory_product_analytics", "inventory_refresh_alerts", "inventory_valuation",
+  "product_cost_change", "product_import", "product_suppliers_set", "purchase_order_save", "purchase_order_set_status",
+  "receiving_open_orders", "receiving_order_lines", "report_supplier_summary", "stock_adjustment_request",
+  "stock_count_cancel", "stock_count_record", "stock_count_resolve", "stock_count_start", "stock_count_submit",
+  "supplier_return_create",
 ];
 
 const PROTECTED_TABLES = [
@@ -27,6 +34,9 @@ const PROTECTED_TABLES = [
   "audit_logs", "shifts", "cash_movements", "cash_reconciliations", "expenses", "expense_revisions",
   "approval_requests", "approval_actions", "document_sequences", "product_costs", "users", "role_permissions",
   "user_permission_overrides", "alerts", "offline_sync_rejections", "tenants",
+  "product_cost_history", "purchase_orders", "purchase_order_items", "goods_receipts", "goods_receipt_items",
+  "supplier_payments", "supplier_returns", "supplier_return_items", "stock_adjustments", "damaged_goods",
+  "stock_counts", "stock_count_items", "stock_count_entries", "product_suppliers",
 ];
 
 async function names(sql: string, params: unknown[] = []): Promise<string[]> {
