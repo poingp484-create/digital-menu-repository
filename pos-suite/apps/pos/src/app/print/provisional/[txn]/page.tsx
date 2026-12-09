@@ -6,11 +6,14 @@ import { PrintToolbar } from "../../print-toolbar";
 
 /** Receipt for a bill saved offline. Clearly marked: not a tax invoice, no invoice number yet. */
 export default function ProvisionalReceiptPage({ params }: { params: Promise<{ txn: string }> }) {
-  const { txn } = use(params);
+  const { txn: fromServer } = use(params);
   const [item, setItem] = useState<QueuedSale | null | undefined>(undefined);
   useEffect(() => {
+    // Offline, the service worker serves one cached copy of this page for every receipt,
+    // so the transaction id is read from the address bar, not from the cached render.
+    const txn = window.location.pathname.split("/").pop() || fromServer;
     listQueue().then((q) => setItem(q.find((i) => i.client_txn_id === txn) ?? null)).catch(() => setItem(null));
-  }, [txn]);
+  }, [fromServer]);
 
   if (item === undefined) return <p className="p-6 text-sm">Loading…</p>;
   if (item === null || !item.preview.receipt) {
@@ -32,7 +35,7 @@ export default function ProvisionalReceiptPage({ params }: { params: Promise<{ t
           <div className="mt-1">NOT A TAX INVOICE. Pending confirmation.</div>
         </header>
         <div className="mt-2 border-t border-dashed border-black pt-1">
-          <div>Ref: {txn.slice(0, 8).toUpperCase()}</div>
+          <div>Ref: {item.client_txn_id.slice(0, 8).toUpperCase()}</div>
           <div>Date: {formatDateTime(r.created_at)}</div>
           <div>Cashier: {r.cashier_name}</div>
           {r.customer_name ? <div>Customer: {r.customer_name}</div> : null}

@@ -6,6 +6,7 @@ import { Menu, LogOut, UserCircle, X } from "lucide-react";
 import { ROLE_LABELS, type AppRole, formatDateTime } from "@pos-suite/shared";
 import { cn } from "@/lib/utils";
 import { logout } from "@/app/login/actions";
+import { clearCachedPages } from "@/lib/offline/pages-cache";
 import { Dropdown, DropdownContent, DropdownItem, DropdownSeparator, DropdownTrigger } from "@/components/ui/dropdown";
 import { NAV_ICONS } from "./icons";
 import { useSession } from "./session-context";
@@ -97,7 +98,7 @@ export function Shell({ nav, pendingApprovals, children }: {
             <DropdownContent>
               <DropdownItem asChild><Link href="/profile"><UserCircle /> My profile</Link></DropdownItem>
               <DropdownSeparator />
-              <DropdownItem onSelect={() => logout()}><LogOut /> Sign out</DropdownItem>
+              <DropdownItem onSelect={async () => { await clearCachedPages(); await logout(); }}><LogOut /> Sign out</DropdownItem>
             </DropdownContent>
           </Dropdown>
         </header>

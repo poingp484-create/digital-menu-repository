@@ -1,11 +1,14 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
+import { clearCachedPages } from "@/lib/offline/pages-cache";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { login, type LoginState } from "./actions";
 
 export function LoginForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(login, {});
+  // Whoever signs in next must not be served the previous user's cached pages.
+  useEffect(() => { void clearCachedPages(); }, []);
   return (
     <form action={action} className="grid gap-4">
       <input type="hidden" name="next" value={next} />
