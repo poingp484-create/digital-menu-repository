@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
-  addEmployee, anonClient, createProduct, createTenant, mustSell, salePayload, sell, service, startShift, type Tenant,
+  addEmployee, anonClient, createAuthUser, createProduct, createTenant, mustSell, salePayload, sell, service, signIn, startShift, uniq, type Tenant,
 } from "./helpers";
 
 let a: Tenant;
@@ -230,5 +230,19 @@ describe("employee permissions", () => {
   it("every sale is in the audit log", async () => {
     const { data } = await a.owner.from("audit_logs").select("action, entity_id").eq("entity_id", saleA.id);
     expect(data!.map((r) => r.action)).toContain("sale.create");
+  });
+});
+
+describe("auth password policy (supabase/config.toml)", () => {
+  it("Auth itself rejects passwords shorter than 10 characters or without a digit", async () => {
+    const email = `${uniq("pw")}@example.test`;
+    await createAuthUser(email);
+    const c = await signIn(email);
+    for (const weak of ["Short1", "onlyletterslong"]) {
+      const { error } = await c.auth.updateUser({ password: weak });
+      expect(error?.code).toBe("weak_password");
+    }
+    const { error } = await c.auth.updateUser({ password: "Stronger-pass-2026" });
+    expect(error).toBeNull();
   });
 });

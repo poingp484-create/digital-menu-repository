@@ -42,8 +42,13 @@ const gstin = a.gstin ? a.gstin.toUpperCase() : null;
 if (gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) fail("--gstin must be 15 characters (2 digits + 13 letters/digits).");
 if (gstin && gstin.slice(0, 2) !== a["state-code"]) fail("--gstin must start with the --state-code.");
 const generated = !a.password;
-const password = a.password ?? randomBytes(12).toString("base64url");
-if (password.length < 12) fail("--password must be at least 12 characters.");
+let password = a.password;
+// Redraw until it has a letter and a digit (the Auth project requires both).
+while (!password) {
+  const p = randomBytes(12).toString("base64url");
+  if (/[A-Za-z]/.test(p) && /\d/.test(p)) password = p;
+}
+if (password.length < 12 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) fail("--password must be at least 12 characters with letters and a number.");
 
 const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
