@@ -204,16 +204,16 @@ change only `sales.status` through the function that performs the reversal.
 
 | Phase | Content | Status |
 |---|---|---|
-| 1 | Inspect project, architecture, shared contract | see `docs/CHECKLIST.md` |
-| 2 | Schema, tenant isolation, auth, permissions | |
-| 3 | Product integration and POS interface | |
-| 4 | Transactional billing, payments, stock deduction | |
-| 5 | Employees, shifts, cash management | |
-| 6 | Expenses, reporting, dashboard | |
-| 7 | Refunds, cancellations, approvals, audit logs | |
-| 8 | Offline billing and synchronisation | |
-| 9 | Security testing, performance | |
-| 10 | Production deployment (needs the owner's accounts) | |
+| 1 | Inspect project, architecture, shared contract | done |
+| 2 | Schema, tenant isolation, auth, permissions | done, tested |
+| 3 | Product integration and POS interface | done, tested |
+| 4 | Transactional billing, payments, stock deduction | done, tested |
+| 5 | Employees, shifts, cash management | done, tested |
+| 6 | Expenses, reporting, dashboard | done, tested |
+| 7 | Refunds, cancellations, approvals, audit logs | done, tested |
+| 8 | Offline billing and synchronisation | done, tested |
+| 9 | Security testing, performance | done: see `TEST-REPORT.md` |
+| 10 | Production deployment (needs the owner's accounts) | **not done**: see `04-DEPLOYMENT.md`, `CHECKLIST.md` |
 
 ## (H) External accounts required
 
