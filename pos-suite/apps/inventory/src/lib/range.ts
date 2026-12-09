@@ -28,3 +28,8 @@ export function parseRange(sp: Record<string, string | string[] | undefined>, fa
   const r = resolveRange(preset);
   return { preset, ...r, fromYmd: ymdString(r.from), toYmd: ymdString(new Date(r.to.getTime() - 1)), label: RANGE_LABELS[preset] };
 }
+
+/** Query-string for the same period, for export links. */
+export function rangeQs(r: ResolvedRange): string {
+  return new URLSearchParams(r.preset === "custom" ? { range: "custom", from: r.fromYmd, to: r.toYmd } : { range: r.preset }).toString();
+}

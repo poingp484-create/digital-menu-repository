@@ -266,8 +266,10 @@ begin
     update public.purchase_orders set status = 'cancelled', closed_at = now(), close_reason = nullif(trim(coalesce(p_reason, '')), '')
      where id = p_id returning * into v_po;
   elsif p_action = 'close' then
-    if v_po.status <> 'partially_received' then
-      raise exception using errcode = '55000', message = 'CANNOT_CLOSE', detail = 'Only a partly received order can be closed.';
+    -- A partly received order, or an ordered one whose deliveries were all rejected, can be closed.
+    if not (v_po.status = 'partially_received'
+            or (v_po.status = 'ordered' and exists (select 1 from public.goods_receipts where purchase_order_id = p_id))) then
+      raise exception using errcode = '55000', message = 'CANNOT_CLOSE', detail = 'Only an order with at least one delivery can be closed.';
     end if;
     if length(trim(coalesce(p_reason, ''))) < 3 then
       raise exception using errcode = '22023', message = 'REASON_REQUIRED', detail = 'Give a reason for closing.';

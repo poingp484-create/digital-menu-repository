@@ -42,7 +42,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   // Inventory
   APPROVAL_REQUIRED: "This change needs approval. Submit it as a request instead.",
   CANNOT_CANCEL: "Only a draft or placed order with nothing received can be cancelled.",
-  CANNOT_CLOSE: "Only a partly received order can be closed.",
+  CANNOT_CLOSE: "Only an order with at least one delivery can be closed.",
   CLIENT_TXN_ID_REQUIRED: "The request is missing its id. Reload the page and try again.",
   COUNT_CONFLICTS: "Some products were counted differently by different people. Settle them before submitting.",
   COUNT_IN_PROGRESS: "This product is in an open stock count. Finish or cancel the count first.",
@@ -65,6 +65,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   NOTHING_TO_COUNT: "There are no stock-tracked products in this selection.",
   NOT_DRAFT: "Only a draft order can be changed.",
   NOT_ON_ORDER: "A product is not on this purchase order.",
+  ENTRY_ID_REQUIRED: "Each count entry needs an id.",
+  NOT_IN_COUNT: "That product is not part of this count.",
   NOT_TRACKED: "This product does not track stock.",
   ONE_PREFERRED_SUPPLIER: "Only one supplier can be preferred.",
   OPENING_STOCK_EXISTS: "This product already has stock movements. Use goods receiving or an adjustment.",

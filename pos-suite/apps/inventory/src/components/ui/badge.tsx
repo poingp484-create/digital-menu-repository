@@ -24,6 +24,8 @@ const STATUS_TONES: Record<string, VariantProps<typeof badge>["tone"]> = {
   open: "info", pending: "warning", pending_approval: "warning", partially_refunded: "warning", within_tolerance: "info",
   suspended: "warning", cancelled: "danger", refunded: "danger", rejected: "danger", deactivated: "neutral",
   disputed: "danger", voided: "neutral", closed: "neutral", archived: "neutral",
+  draft: "neutral", ordered: "info", partially_received: "warning", received: "success", applied: "success", recorded: "success",
+  submitted: "info", paid: "success", partial: "warning", unpaid: "danger", matched: "success", awaiting_approval: "warning", not_counted: "neutral",
 };
 
 export function StatusBadge({ status }: { status: string }) {

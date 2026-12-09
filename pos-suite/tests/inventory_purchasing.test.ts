@@ -93,6 +93,18 @@ describe("goods receiving", () => {
     expect((await movements(t, p.id)).filter((m) => m.movement_type === "purchase_receipt")).toHaveLength(0);
     const { data: items } = await t.owner.from("goods_receipt_items").select("accepted_qty, rejected_qty, movement_id").eq("goods_receipt_id", r.goods_receipt_id);
     expect(items).toEqual([{ accepted_qty: 0, rejected_qty: 5, movement_id: null }]);
+    // Cancelling is refused once a delivery exists, but the order can be closed so it does not stay open forever.
+    expect(await failCode(t.owner, "purchase_order_set_status", { p_id: po.id, p_action: "cancel", p_reason: "Supplier cannot resend" })).toBe("CANNOT_CANCEL");
+    const closed = await call(t.owner, "purchase_order_set_status", { p_id: po.id, p_action: "close", p_reason: "Supplier cannot resend" });
+    expect(closed.status).toBe("closed");
+    expect(await onHand(t, p.id)).toMatchObject({ on_hand: 3 });
+  });
+
+  it("an ordered purchase order with no delivery cannot be closed, only cancelled", async () => {
+    const p = await createProduct(t);
+    const po = await placeOrder(t.owner, supplier.id, [{ product_id: p.id, quantity: 2, unit_cost: 5 }]);
+    expect(await failCode(t.owner, "purchase_order_set_status", { p_id: po.id, p_action: "close", p_reason: "Not needed" })).toBe("CANNOT_CLOSE");
+    expect((await call(t.owner, "purchase_order_set_status", { p_id: po.id, p_action: "cancel", p_reason: "Not needed" })).status).toBe("cancelled");
   });
 
   it("is idempotent: replaying the same receipt id adds stock once", async () => {
