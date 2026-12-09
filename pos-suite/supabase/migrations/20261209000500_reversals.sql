@@ -320,10 +320,17 @@ begin
       v_sgst := v_si.sgst_amount - v_prev.s;
       v_igst := v_si.igst_amount - v_prev.g;
     else
-      v_taxable := round(v_si.taxable_value * v_q / v_si.quantity, 2);
-      v_cgst := round(v_si.cgst_amount * v_q / v_si.quantity, 2);
-      v_sgst := round(v_si.sgst_amount * v_q / v_si.quantity, 2);
-      v_igst := round(v_si.igst_amount * v_q / v_si.quantity, 2);
+      -- Round the refunded amount first, then derive its tax, so a half refund of
+      -- a 200.00 line is exactly 100.00 (rounding each tax part separately is not).
+      v_amount := round(v_si.line_total * v_q / v_si.quantity, 2);
+      v_taxable := least(round(v_si.taxable_value * v_q / v_si.quantity, 2), v_amount);
+      if v_si.igst_amount > 0 then
+        v_igst := v_amount - v_taxable; v_cgst := 0; v_sgst := 0;
+      else
+        v_igst := 0;
+        v_cgst := round((v_amount - v_taxable) / 2, 2);
+        v_sgst := (v_amount - v_taxable) - v_cgst;
+      end if;
     end if;
     v_amount := v_taxable + v_cgst + v_sgst + v_igst;
     v_lines := v_lines || jsonb_build_object(

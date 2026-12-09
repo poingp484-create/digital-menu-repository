@@ -9,6 +9,7 @@
   "devDependencies": {
     "@pos-suite/shared": "*",
     "@supabase/supabase-js": "^2.120.0",
+    "pg": "^8.23.1",
     "vitest": "^3.2.4"
   }
 }

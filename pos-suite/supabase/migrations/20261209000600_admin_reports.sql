@@ -317,7 +317,8 @@ grant execute on function public.log_login_failure(text, text, text) to service_
 
 -- ---------------------------------------------------------------------------
 -- REPORTING. All figures come from the ledgers; periods are [from, to) in the
--- business time zone. Definitions:
+-- business time zone. Expenses are dated (no time): an expense counts when its
+-- date falls on a business day that overlaps the period. Definitions:
 --   gross_sales     Σ grand_total of bills dated in the period (incl. later cancelled)
 --   cancellations   Σ refund_amount of cancellations executed in the period
 --   refunds         Σ amount of refunds executed in the period
@@ -372,7 +373,7 @@ begin
     from public.refunds where tenant_id = t and created_at >= p_from and created_at < p_to;
   select coalesce(sum(amount), 0) into v_expenses
     from public.expenses where tenant_id = t and status = 'active'
-      and expense_date >= (p_from at time zone 'Asia/Kolkata')::date and expense_date < (p_to at time zone 'Asia/Kolkata')::date;
+      and expense_date >= (p_from at time zone 'Asia/Kolkata')::date and expense_date <= ((p_to - interval '1 microsecond') at time zone 'Asia/Kolkata')::date;
   select coalesce(sum(-quantity * coalesce(unit_cost, 0)), 0), count(*), count(*) filter (where coalesce(unit_cost, 0) > 0)
     into v_cogs_sales, v_lines_total, v_lines_costed
     from public.inventory_movements where tenant_id = t and movement_type = 'sale' and created_at >= p_from and created_at < p_to;
@@ -443,7 +444,7 @@ begin
     ), e as (
       select date_trunc(p_bucket, expense_date::timestamp) b, sum(amount) amt from public.expenses
       where tenant_id = v_user.tenant_id and status = 'active'
-        and expense_date >= (p_from at time zone 'Asia/Kolkata')::date and expense_date < (p_to at time zone 'Asia/Kolkata')::date
+        and expense_date >= (p_from at time zone 'Asia/Kolkata')::date and expense_date <= ((p_to - interval '1 microsecond') at time zone 'Asia/Kolkata')::date
       group by 1
     )
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -513,7 +514,7 @@ begin
     select jsonb_build_object('category', c.name, 'amount', sum(e.amount), 'count', count(*)) x
     from public.expenses e join public.expense_categories c on c.id = e.category_id
     where e.tenant_id = v_user.tenant_id and e.status = 'active'
-      and e.expense_date >= (p_from at time zone 'Asia/Kolkata')::date and e.expense_date < (p_to at time zone 'Asia/Kolkata')::date
+      and e.expense_date >= (p_from at time zone 'Asia/Kolkata')::date and e.expense_date <= ((p_to - interval '1 microsecond') at time zone 'Asia/Kolkata')::date
     group by c.name) q);
 end;
 $$;

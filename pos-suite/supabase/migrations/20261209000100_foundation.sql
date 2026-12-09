@@ -7,6 +7,18 @@
 create extension if not exists pgcrypto with schema extensions;
 
 -- ---------------------------------------------------------------------------
+-- Privilege lockdown FIRST, before any object is created.
+-- PostgreSQL grants EXECUTE on new functions to PUBLIC by a *global* default
+-- that a per-schema rule cannot remove, and Supabase adds per-schema defaults
+-- granting anon/authenticated everything. Remove both, so every table and
+-- function in this contract is private unless a migration grants it explicitly.
+-- ---------------------------------------------------------------------------
+alter default privileges revoke execute on functions from public;
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+
+-- ---------------------------------------------------------------------------
 -- Enumerations
 -- ---------------------------------------------------------------------------
 create type public.app_role as enum (
@@ -472,7 +484,8 @@ create trigger approval_requests_no_delete before delete on public.approval_requ
 create trigger approval_requests_identity before update on public.approval_requests
   for each row execute function public.forbid_identity_change();
 
--- Create an approval request (used by both apps' functions).
+-- Create an approval request. Internal: clients call the specific wrappers
+-- (discount_request, sale_cancel, refund_request, ...) that check permissions first.
 create or replace function public.create_approval_request(
   p_type public.approval_type, p_reason text, p_entity_type text, p_entity_id uuid,
   p_payload jsonb, p_amount numeric default null
@@ -819,9 +832,8 @@ create view public.staff_directory with (security_barrier = true) as
 -- Privileges: anon gets nothing; authenticated gets only what RLS can police.
 -- Protected tables have no INSERT/UPDATE/DELETE grant at all.
 -- ---------------------------------------------------------------------------
-revoke all on all tables in schema public from anon;
-revoke all on all tables in schema public from authenticated;
-revoke all on all functions in schema public from public, anon;
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all functions in schema public from public, anon, authenticated;
 
 grant select on public.tenants, public.business_profiles, public.tenant_settings, public.locations,
                 public.registers, public.users, public.permissions, public.default_role_permissions,
@@ -840,14 +852,10 @@ grant insert (tenant_id, name, code, is_default, active), update (name, code, ac
 grant insert (tenant_id, location_id, name, active), update (name, active) on public.registers to authenticated;
 
 grant execute on function public.current_tenant_id(), public.current_app_role(), public.has_permission(text),
-                          public.my_permissions(), public.create_approval_request(public.approval_type, text, text, uuid, jsonb, numeric),
+                          public.my_permissions(),
                           public.approval_decide(uuid, boolean, text), public.approval_cancel(uuid),
                           public.alert_resolve(uuid), public.fiscal_year_code(timestamptz)
   to authenticated;
 -- require_permission is used inside SECURITY DEFINER functions; clients may also call it harmlessly.
 grant execute on function public.require_permission(text) to authenticated;
 
--- Future objects: do not auto-grant to anon/authenticated (Supabase default privileges).
-alter default privileges in schema public revoke all on tables from anon, authenticated;
-alter default privileges in schema public revoke all on functions from public, anon, authenticated;
-alter default privileges in schema public revoke all on sequences from anon, authenticated;
