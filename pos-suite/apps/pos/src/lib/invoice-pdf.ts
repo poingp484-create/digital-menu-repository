@@ -14,20 +14,20 @@ const BLACK = rgb(0, 0, 0);
 const GREY = rgb(0.4, 0.4, 0.4);
 const RULE = rgb(0.75, 0.75, 0.75);
 
-function safe(text: string): string {
+export function safe(text: string): string {
   // WinAnsi covers Latin-1 plus a few typographic characters.
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/₹/g, "Rs.")
     .replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
 }
 
-function fit(font: PDFFont, text: string, size: number, width: number): string {
+export function fit(font: PDFFont, text: string, size: number, width: number): string {
   let t = safe(text);
   if (font.widthOfTextAtSize(t, size) <= width) return t;
   while (t.length > 1 && font.widthOfTextAtSize(`${t}...`, size) > width) t = t.slice(0, -1);
   return `${t}...`;
 }
 
-function wrap(font: PDFFont, text: string, size: number, width: number): string[] {
+export function wrap(font: PDFFont, text: string, size: number, width: number): string[] {
   const words = safe(text).split(/\s+/);
   const lines: string[] = [];
   let cur = "";

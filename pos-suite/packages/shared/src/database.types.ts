@@ -771,14 +771,14 @@ isOneToOne: false
                   ]
                 },"sales": {
                   Row: {
-                    "amount_paid": number,"bill_discount_amount": number,"bill_discount_type": string | null,"bill_discount_value": number,"cashier_id": string,"cgst_total": number,"change_given": number,"client_created_at": string | null,"client_txn_id": string,"created_at": string,"customer_gstin": string | null,"customer_name": string,"customer_phone": string,"device_id": string | null,"discount_approval_id": string | null,"discount_total": number,"document_type": string,"grand_total": number,"gross_total": number,"id": string,"igst_total": number,"invoice_number": string,"is_inter_state": boolean,"line_discount_total": number,"location_id": string,"notes": string,"place_of_supply": string,"refunded_total": number,"register_id": string | null,"round_off": number,"sgst_total": number,"shift_id": string | null,"sold_at": string,"source": string,"status": string,"synced_after_shift_close": boolean,"tax_total": number,"taxable_total": number,"tenant_id": string
+                    "amount_paid": number,"bill_discount_amount": number,"bill_discount_type": string | null,"bill_discount_value": number,"cashier_id": string,"cgst_total": number,"change_given": number,"client_created_at": string | null,"client_txn_id": string,"created_at": string,"customer_gstin": string | null,"customer_name": string,"customer_phone": string,"device_id": string | null,"discount_approval_id": string | null,"discount_total": number,"document_type": string,"grand_total": number,"gross_total": number,"id": string,"igst_total": number,"invoice_number": string,"is_inter_state": boolean,"line_discount_total": number,"location_id": string,"notes": string,"place_of_supply": string,"refunded_total": number,"register_id": string | null,"round_off": number,"seller": NonNullable<Json>,"sgst_total": number,"shift_id": string | null,"sold_at": string,"source": string,"status": string,"synced_after_shift_close": boolean,"tax_total": number,"taxable_total": number,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_paid": number,"bill_discount_amount": number,"bill_discount_type"?: string | null,"bill_discount_value"?: number,"cashier_id": string,"cgst_total": number,"change_given"?: number,"client_created_at"?: string | null,"client_txn_id": string,"created_at"?: string,"customer_gstin"?: string | null,"customer_name"?: string,"customer_phone"?: string,"device_id"?: string | null,"discount_approval_id"?: string | null,"discount_total": number,"document_type": string,"grand_total": number,"gross_total": number,"id"?: string,"igst_total": number,"invoice_number": string,"is_inter_state": boolean,"line_discount_total": number,"location_id": string,"notes"?: string,"place_of_supply": string,"refunded_total"?: number,"register_id"?: string | null,"round_off": number,"sgst_total": number,"shift_id"?: string | null,"sold_at"?: string,"source"?: string,"status"?: string,"synced_after_shift_close"?: boolean,"tax_total": number,"taxable_total": number,"tenant_id": string
+                    "amount_paid": number,"bill_discount_amount": number,"bill_discount_type"?: string | null,"bill_discount_value"?: number,"cashier_id": string,"cgst_total": number,"change_given"?: number,"client_created_at"?: string | null,"client_txn_id": string,"created_at"?: string,"customer_gstin"?: string | null,"customer_name"?: string,"customer_phone"?: string,"device_id"?: string | null,"discount_approval_id"?: string | null,"discount_total": number,"document_type": string,"grand_total": number,"gross_total": number,"id"?: string,"igst_total": number,"invoice_number": string,"is_inter_state": boolean,"line_discount_total": number,"location_id": string,"notes"?: string,"place_of_supply": string,"refunded_total"?: number,"register_id"?: string | null,"round_off": number,"seller": NonNullable<Json>,"sgst_total": number,"shift_id"?: string | null,"sold_at"?: string,"source"?: string,"status"?: string,"synced_after_shift_close"?: boolean,"tax_total": number,"taxable_total": number,"tenant_id": string
                   }
                   Update: {
-                    "amount_paid"?: number,"bill_discount_amount"?: number,"bill_discount_type"?: string | null,"bill_discount_value"?: number,"cashier_id"?: string,"cgst_total"?: number,"change_given"?: number,"client_created_at"?: string | null,"client_txn_id"?: string,"created_at"?: string,"customer_gstin"?: string | null,"customer_name"?: string,"customer_phone"?: string,"device_id"?: string | null,"discount_approval_id"?: string | null,"discount_total"?: number,"document_type"?: string,"grand_total"?: number,"gross_total"?: number,"id"?: string,"igst_total"?: number,"invoice_number"?: string,"is_inter_state"?: boolean,"line_discount_total"?: number,"location_id"?: string,"notes"?: string,"place_of_supply"?: string,"refunded_total"?: number,"register_id"?: string | null,"round_off"?: number,"sgst_total"?: number,"shift_id"?: string | null,"sold_at"?: string,"source"?: string,"status"?: string,"synced_after_shift_close"?: boolean,"tax_total"?: number,"taxable_total"?: number,"tenant_id"?: string
+                    "amount_paid"?: number,"bill_discount_amount"?: number,"bill_discount_type"?: string | null,"bill_discount_value"?: number,"cashier_id"?: string,"cgst_total"?: number,"change_given"?: number,"client_created_at"?: string | null,"client_txn_id"?: string,"created_at"?: string,"customer_gstin"?: string | null,"customer_name"?: string,"customer_phone"?: string,"device_id"?: string | null,"discount_approval_id"?: string | null,"discount_total"?: number,"document_type"?: string,"grand_total"?: number,"gross_total"?: number,"id"?: string,"igst_total"?: number,"invoice_number"?: string,"is_inter_state"?: boolean,"line_discount_total"?: number,"location_id"?: string,"notes"?: string,"place_of_supply"?: string,"refunded_total"?: number,"register_id"?: string | null,"round_off"?: number,"seller"?: NonNullable<Json>,"sgst_total"?: number,"shift_id"?: string | null,"sold_at"?: string,"source"?: string,"status"?: string,"synced_after_shift_close"?: boolean,"tax_total"?: number,"taxable_total"?: number,"tenant_id"?: string
                   }
                   Relationships: [
                     {
@@ -937,14 +937,14 @@ isOneToOne: false
                   ]
                 },"users": {
                   Row: {
-                    "created_at": string,"email": string,"employee_code": string,"full_name": string,"id": string,"phone": string,"role": Database["public"]['Enums']["app_role"],"status": Database["public"]['Enums']["user_status"],"tenant_id": string,"updated_at": string
+                    "created_at": string,"email": string,"employee_code": string,"full_name": string,"id": string,"must_change_password": boolean,"phone": string,"role": Database["public"]['Enums']["app_role"],"status": Database["public"]['Enums']["user_status"],"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"email": string,"employee_code": string,"full_name": string,"id": string,"phone"?: string,"role": Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["user_status"],"tenant_id": string,"updated_at"?: string
+                    "created_at"?: string,"email": string,"employee_code": string,"full_name": string,"id": string,"must_change_password"?: boolean,"phone"?: string,"role": Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["user_status"],"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"email"?: string,"employee_code"?: string,"full_name"?: string,"id"?: string,"phone"?: string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["user_status"],"tenant_id"?: string,"updated_at"?: string
+                    "created_at"?: string,"email"?: string,"employee_code"?: string,"full_name"?: string,"id"?: string,"must_change_password"?: boolean,"phone"?: string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["user_status"],"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1014,6 +1014,7 @@ isOneToOne: false
 "employee_code": string,
 "full_name": string,
 "id": string,
+"must_change_password": boolean,
 "phone": string,
 "role": Database["public"]['Enums']["app_role"],
 "status": Database["public"]['Enums']["user_status"],
@@ -1033,6 +1034,7 @@ isOneToOne: false
 "employee_code": string,
 "full_name": string,
 "id": string,
+"must_change_password": boolean,
 "phone": string,
 "role": Database["public"]['Enums']["app_role"],
 "status": Database["public"]['Enums']["user_status"],
@@ -1052,6 +1054,7 @@ isOneToOne: false
 "employee_code": string,
 "full_name": string,
 "id": string,
+"must_change_password": boolean,
 "phone": string,
 "role": Database["public"]['Enums']["app_role"],
 "status": Database["public"]['Enums']["user_status"],
@@ -1164,6 +1167,9 @@ isOneToOne: false
       } },
 "bootstrap_tenant":
 { Args: { "p_business": Json,"p_owner_email": string,"p_owner_id": string,"p_owner_name": string }; Returns: string
+                           },
+"business_snapshot":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "calc_bill":
 { Args: { "p_bill_discount_type": string,"p_bill_discount_value": number,"p_inter_state": boolean,"p_lines": Json,"p_round_to_rupee": boolean,"p_tax_enabled": boolean }; Returns: Json
@@ -1418,6 +1424,9 @@ isOneToOne: false
 "my_permissions":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
+"my_recent_logins":
+{ Args: { "p_limit"?: number }; Returns: Json
+                           },
 "next_document_number":
 { Args: { "p_doc_type": string,"p_prefix": string,"p_tenant_id": string }; Returns: string
                            },
@@ -1471,6 +1480,9 @@ isOneToOne: false
 "raise_alert":
 { Args: { "p_dedupe_key": string,"p_entity_id"?: string,"p_entity_type"?: string,"p_message": string,"p_severity"?: string,"p_tenant_id": string,"p_title": string,"p_type": string }; Returns: undefined
                            },
+"record_own_password_change":
+{ Args: Record<PropertyKey, never>; Returns: undefined
+                           },
 "refund_preview":
 { Args: { "p_items": Json,"p_sale_id": string }; Returns: Json
                            },
@@ -1481,6 +1493,9 @@ isOneToOne: false
 { Args: { "p_from": string,"p_to": string }; Returns: Json
                            },
 "report_expense_breakdown":
+{ Args: { "p_from": string,"p_to": string }; Returns: Json
+                           },
+"report_gst":
 { Args: { "p_from": string,"p_to": string }; Returns: Json
                            },
 "report_operational_status":
@@ -1496,6 +1511,7 @@ isOneToOne: false
 "employee_code": string,
 "full_name": string,
 "id": string,
+"must_change_password": boolean,
 "phone": string,
 "role": Database["public"]['Enums']["app_role"],
 "status": Database["public"]['Enums']["user_status"],
@@ -1521,6 +1537,7 @@ isOneToOne: false
 "employee_code": string,
 "full_name": string,
 "id": string,
+"must_change_password": boolean,
 "phone": string,
 "role": Database["public"]['Enums']["app_role"],
 "status": Database["public"]['Enums']["user_status"],
@@ -1598,6 +1615,7 @@ isOneToOne: false
 "employee_code": string,
 "full_name": string,
 "id": string,
+"must_change_password": boolean,
 "phone": string,
 "role": Database["public"]['Enums']["app_role"],
 "status": Database["public"]['Enums']["user_status"],

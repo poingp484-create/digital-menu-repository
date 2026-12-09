@@ -203,3 +203,32 @@ describe("invoice numbering", () => {
     expect(e2?.message).toBe("EMPTY_CART");
   });
 });
+
+describe("issued invoices keep their seller details", () => {
+  it("changing the business profile later does not change past invoices", async () => {
+    const p = await createProduct(t, { price: "100.00", stock: 5 });
+    const res = await mustSell(cashier.client, salePayload([{ product_id: p.id, quantity: 1 }], [{ method: "cash", amount: "100.00" }]));
+    const before = await cashier.client.rpc("sale_document", { p_sale_id: res.document.sale.id });
+    const oldName = (before.data as { business: { legal_name: string } }).business.legal_name;
+
+    const { error } = await t.owner.from("business_profiles").update({ legal_name: "Renamed Traders Pvt Ltd", address_line1: "New Street 9" }).eq("tenant_id", t.tenantId);
+    expect(error).toBeNull();
+
+    const after = await cashier.client.rpc("sale_document", { p_sale_id: res.document.sale.id });
+    const biz = (after.data as { business: { legal_name: string; address_line1: string }; sale: Record<string, unknown> });
+    expect(biz.business.legal_name).toBe(oldName);
+    expect(biz.business.address_line1).not.toBe("New Street 9");
+    expect(biz.sale).not.toHaveProperty("seller");
+
+    // A new invoice uses the new details.
+    const res2 = await mustSell(cashier.client, salePayload([{ product_id: p.id, quantity: 1 }], [{ method: "cash", amount: "100.00" }]));
+    const doc2 = await cashier.client.rpc("sale_document", { p_sale_id: res2.document.sale.id });
+    expect((doc2.data as { business: { legal_name: string } }).business.legal_name).toBe("Renamed Traders Pvt Ltd");
+  });
+
+  it("the stored seller snapshot cannot be edited", async () => {
+    const { data: sale } = await t.owner.from("sales").select("id").limit(1).single();
+    const { error } = await t.owner.from("sales").update({ seller: { legal_name: "Forged" } } as never).eq("id", sale!.id);
+    expect(error).not.toBeNull();
+  });
+});

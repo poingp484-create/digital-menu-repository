@@ -26,6 +26,8 @@
   --color-success-soft: #e7f5ee;
   --color-info: #1d4f91;
   --color-info-soft: #e8f0fb;
+  /* Data marks: validated for lightness, chroma and 3:1 contrast on the white surface. */
+  --color-chart: #008f80;
 
   --radius-sm: 4px;
   --radius-md: 6px;

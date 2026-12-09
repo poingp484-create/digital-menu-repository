@@ -32,10 +32,15 @@ export const getSession = cache(async (): Promise<Session | null> => {
   return { user, perms: new PermissionSet(permList), permList, business, settings };
 });
 
-/** For pages: signed-in and active, else /login. */
-export async function requireSession(): Promise<Session> {
+/**
+ * For pages: signed-in and active, else /login. A user still on an administrator-issued
+ * temporary password is sent to My Profile to choose their own first; only the layout and
+ * the profile page pass allowTemporaryPassword.
+ */
+export async function requireSession(opts: { allowTemporaryPassword?: boolean } = {}): Promise<Session> {
   const s = await getSession();
   if (!s) redirect("/login?reason=inactive");
+  if (s.user.must_change_password && !opts.allowTemporaryPassword) redirect("/profile?required=1");
   return s;
 }
 

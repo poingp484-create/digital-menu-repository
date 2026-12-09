@@ -5,7 +5,7 @@ import { Shell } from "@/components/shell/shell";
 import { SessionProvider } from "@/components/shell/session-context";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const s = await requireSession();
+  const s = await requireSession({ allowTemporaryPassword: true });
   const supabase = await supabaseServer();
   const [{ data: shift }, { count: pending }] = await Promise.all([
     supabase.from("shifts").select("id, opened_at, register_id, opening_cash").eq("user_id", s.user.id).eq("status", "open").maybeSingle(),

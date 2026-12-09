@@ -15,10 +15,10 @@ export const CLIENT_RPC_ALLOWLIST = [
   "admin_authorize_password_reset", "admin_change_permissions", "admin_register_employee", "admin_set_employee_status", "admin_update_employee",
   "alert_resolve", "approval_cancel", "approval_decide", "calc_bill", "can_view_sale", "cash_record_movement",
   "current_app_role", "current_tenant_id", "discount_request", "expense_create", "expense_update", "expense_void",
-  "fiscal_year_code", "has_permission", "inventory_set_opening_stock", "log_login_success", "my_permissions",
+  "fiscal_year_code", "has_permission", "inventory_set_opening_stock", "log_login_success", "my_permissions", "my_recent_logins",
   "owner_set_role_permission", "pos_create_sale", "pos_record_offline_rejection", "pos_resolve_offline_rejection",
-  "product_set_cost", "refund_preview", "refund_request", "report_employee_performance", "report_expense_breakdown",
-  "report_operational_status", "report_product_performance", "report_summary", "report_timeseries",
+  "product_set_cost", "record_own_password_change", "refund_preview", "refund_request", "report_employee_performance", "report_expense_breakdown",
+  "report_gst", "report_operational_status", "report_product_performance", "report_summary", "report_timeseries",
   "require_permission", "sale_cancel", "sale_document", "shift_close", "shift_start", "shift_summary", "update_my_profile",
 ];
 

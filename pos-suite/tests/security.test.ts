@@ -148,6 +148,25 @@ describe("employee permissions", () => {
     expect(log!.map((l) => l.actor_id)).toContain(admin.id);
   });
 
+  it("temporary passwords: employees must change them; only the user's own change clears the flag", async () => {
+    const flag = async (id: string) => (await a.owner.from("users").select("must_change_password").eq("id", id).single()).data!.must_change_password;
+    const emp = await addEmployee(a, "cashier");
+    expect(await flag(emp.id)).toBe(true);
+    expect(await flag(a.ownerId)).toBe(false);
+    // Nobody can clear it by writing the row directly.
+    const { error: direct } = await emp.client.from("users").update({ must_change_password: false } as never).eq("id", emp.id);
+    expect(direct).not.toBeNull();
+    expect(await flag(emp.id)).toBe(true);
+    const { error } = await emp.client.rpc("record_own_password_change");
+    expect(error).toBeNull();
+    expect(await flag(emp.id)).toBe(false);
+    const { data: log } = await a.owner.from("audit_logs").select("actor_id").eq("action", "auth.password_change").eq("entity_id", emp.id);
+    expect(log).toHaveLength(1);
+    // An administrator's reset sets it again.
+    await a.owner.rpc("admin_authorize_password_reset", { p_user_id: emp.id });
+    expect(await flag(emp.id)).toBe(true);
+  });
+
   it("cashier cannot manage products, employees or approvals", async () => {
     const { error: e1 } = await cashierA.client.from("products").insert({ tenant_id: a.tenantId, sku: "X1", name: "x", selling_price: 1 });
     expect(e1).not.toBeNull();

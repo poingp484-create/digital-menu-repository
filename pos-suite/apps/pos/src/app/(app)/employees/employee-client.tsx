@@ -32,7 +32,7 @@ function assignableRoles(isOwner: boolean): AppRole[] {
 function PasswordReveal({ email, password, onClose }: { email?: string; password: string; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Temporary password" description="Shown only once. Give it to the employee privately; they should change it from My Profile.">
+      <DialogContent title="Temporary password" description="Shown only once. Give it to the employee privately. They must choose their own password the first time they sign in.">
         {email ? <p className="mb-2 text-sm">Sign-in email: <span className="font-medium">{email}</span></p> : null}
         <div className="num select-all rounded-md border border-line bg-canvas px-3 py-3 text-center text-lg tracking-wider">{password}</div>
         <DialogFooter>
