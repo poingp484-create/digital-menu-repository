@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import { authorizeRealtime, supabaseBrowser } from "@/lib/supabase/client";
 
 type Table = "inventory" | "products" | "stock_counts" | "stock_count_items" | "sales";
 
@@ -17,17 +18,25 @@ export function LiveRefresh({ tables, filter, label = "Live" }: { tables: Table[
 
   useEffect(() => {
     const sb = supabaseBrowser();
-    let ch = sb.channel(`live-${key}-${Math.random().toString(36).slice(2, 8)}`);
+    let ch: RealtimeChannel | null = null;
+    let cancelled = false;
     const bump = () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => router.refresh(), 600);
     };
-    for (const t of key.split(":")[0].split(",") as Table[]) {
-      const f = filter && filter.table === t ? `${filter.column}=eq.${filter.value}` : undefined;
-      ch = ch.on("postgres_changes", { event: "*", schema: "public", table: t, ...(f ? { filter: f } : {}) }, bump);
-    }
-    ch.subscribe((s) => setStatus(s === "SUBSCRIBED" ? "live" : s === "CLOSED" || s === "CHANNEL_ERROR" || s === "TIMED_OUT" ? "offline" : "connecting"));
-    return () => { if (timer.current) clearTimeout(timer.current); void sb.removeChannel(ch); };
+    void (async () => {
+      await authorizeRealtime(sb).catch(() => undefined);
+      if (cancelled) return;
+      let c = sb.channel(`live-${key}-${Math.random().toString(36).slice(2, 8)}`);
+      for (const t of key.split(":")[0].split(",") as Table[]) {
+        const f = filter && filter.table === t ? `${filter.column}=eq.${filter.value}` : undefined;
+        c = c.on("postgres_changes", { event: "*", schema: "public", table: t, ...(f ? { filter: f } : {}) }, bump);
+      }
+      // The server reports a refused subscription (e.g. permissions) after the join succeeds.
+      c = c.on("system", {}, (m: { status?: string }) => { if (m?.status === "error") setStatus("offline"); });
+      ch = c.subscribe((s) => setStatus(s === "SUBSCRIBED" ? "live" : s === "CLOSED" || s === "CHANNEL_ERROR" || s === "TIMED_OUT" ? "offline" : "connecting"));
+    })();
+    return () => { cancelled = true; if (timer.current) clearTimeout(timer.current); if (ch) void sb.removeChannel(ch); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, router]);
 

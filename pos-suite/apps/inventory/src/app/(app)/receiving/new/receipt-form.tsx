@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Paperclip, Trash2 } from "lucide-react";
@@ -39,16 +39,21 @@ export function ReceiptForm({ mode, poId, suppliers = [], lines: initial, canCos
   const onOrder = useMemo(() => (mode === "po" ? new Set(initial.map((l) => l.product_id)) : undefined), [mode, initial]);
 
   const upd = (i: number, patch: Partial<ReceiptLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  // Scanners fire faster than React re-renders, so every scan works on the latest lines (never a stale copy).
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
   function onScan(p: PickedProduct) {
-    const i = lines.findIndex((l) => l.product_id === p.id);
-    if (i >= 0) {
-      upd(i, { received: String(Math.round((num(lines[i].received) + 1) * 1000) / 1000) });
-      toast.success(`${p.name}: ${num(lines[i].received) + 1} received`, { duration: 1200 });
-      return;
-    }
-    if (mode === "po") { toast.error(`${p.name} is not on this order.`); return; }
-    setLines((ls) => [...ls, { product_id: p.id, po_item_id: null, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, allow_fractional_qty: p.allow_fractional_qty,
-      ordered: 0, already: 0, remaining: Infinity, received: "1", rejected: "", reject_reason: "", unit_cost: "", gst_rate: String(Number(p.gst_rate)) }]);
+    const cur = linesRef.current;
+    const i = cur.findIndex((l) => l.product_id === p.id);
+    if (i < 0 && mode === "po") { toast.error(`${p.name} is not on this order.`); return; }
+    const next = i >= 0
+      ? cur.map((l, j) => (j === i ? { ...l, received: String(Math.round((num(l.received) + 1) * 1000) / 1000) } : l))
+      : [...cur, { product_id: p.id, po_item_id: null, sku: p.sku, barcode: p.barcode, name: p.name, unit: p.unit, allow_fractional_qty: p.allow_fractional_qty,
+          ordered: 0, already: 0, remaining: Infinity, received: "1", rejected: "", reject_reason: "", unit_cost: "", gst_rate: String(Number(p.gst_rate)) }];
+    linesRef.current = next;
+    setLines(next);
+    const n = next.find((l) => l.product_id === p.id)!.received;
+    toast.success(`${p.name}: ${n} received`, { id: `scan-${p.id}`, duration: 1200 });
   }
 
   const lineErr = (l: ReceiptLine): string | null => {

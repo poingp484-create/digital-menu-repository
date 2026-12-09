@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import { authorizeRealtime, supabaseBrowser } from "@/lib/supabase/client";
 import { getCatalog, getMeta, replaceCatalog, setMeta, updateCatalogStock, type CatalogProduct } from "@/lib/offline/db";
 
 export interface PaymentMethod { code: string; name: string; kind: string; requires_reference: boolean }
@@ -84,7 +85,11 @@ export function useCatalog(locationId: string | null) {
   // Realtime: a stock or product change anywhere (other tills, Inventory app) → refresh that row.
   useEffect(() => {
     const sb = supabaseBrowser();
-    const ch = sb
+    let ch: RealtimeChannel | null = null;
+    let cancelled = false;
+    void authorizeRealtime(sb).catch(() => undefined).then(() => {
+      if (cancelled) return;
+      ch = sb
       .channel("billing-stock")
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "inventory" }, (payload) => {
         const row = payload.new as { product_id: string; qty_available: number; location_id: string };
@@ -94,7 +99,8 @@ export function useCatalog(locationId: string | null) {
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "products" }, () => void reload())
       .subscribe();
-    return () => { void sb.removeChannel(ch); };
+    });
+    return () => { cancelled = true; if (ch) void sb.removeChannel(ch); };
   }, [locationId, reload]);
 
   const applyStock = useCallback((updates: { product_id: string; qty_available: number }[]) => {

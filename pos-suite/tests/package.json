@@ -6,6 +6,7 @@
   "scripts": {
     "test": "vitest run",
     "e2e": "node e2e/run.mjs",
+    "e2e:inventory": "node e2e/run-inventory.mjs",
     "load": "LOAD=1 vitest run load/"
   },
   "devDependencies": {

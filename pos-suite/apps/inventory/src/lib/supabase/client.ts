@@ -11,3 +11,13 @@ export function supabaseBrowser() {
   }
   return client;
 }
+
+/**
+ * Gives the realtime connection the signed-in user's token. Without it the socket joins as the
+ * anonymous role, row-level security hides every row, and no change is ever delivered.
+ * Call before subscribing to a channel.
+ */
+export async function authorizeRealtime(sb: ReturnType<typeof supabaseBrowser>) {
+  const { data } = await sb.auth.getSession();
+  if (data.session) await sb.realtime.setAuth(data.session.access_token);
+}

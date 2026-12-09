@@ -35,11 +35,11 @@ export function PurchaseOrderForm({ suppliers, initial, today }: { suppliers: { 
       sb.from("inventory").select("qty_available").eq("product_id", p.id),
     ]);
     const c = cost?.last_purchase_cost ?? cost?.average_cost ?? null;
-    setLines((ls) => [...ls, {
+    setLines((ls) => (ls.some((l) => l.product_id === p.id) ? ls : [...ls, {
       product_id: p.id, sku: p.sku, name: p.name, unit: p.unit, allow_fractional_qty: p.allow_fractional_qty, quantity: "",
       unit_cost: c == null || Number(c) === 0 ? "" : String(Number(c)), gst_rate: String(Number(p.gst_rate)),
       available: (inv ?? []).reduce((t, r) => t + Number(r.qty_available), 0),
-    }]);
+    }]));
   }
   const upd = (i: number, patch: Partial<PoLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const lineErr = (l: PoLine) => {
