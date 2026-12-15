@@ -33,10 +33,10 @@ Each API test starts a real server on a free port with an empty database in a te
 | Reports | All 12 report types as JSON, CSV, Excel and PDF; Excel archives verified part‑by‑part (CRC‑32); CSV formula injection neutralised; grouping by week/month/year. |
 | Receipts | Every line fits 58 mm/80 mm; DUPLICATE marker; ESC/POS bytes start with init, are ASCII only, end with cut; drawer kick; HTML for driver printers. |
 
-Latest local result (Linux, Node 22): **97 passed, 0 failed**.
-On Windows (GitHub Actions, first run): 80 passed; the 12 export tests failed only because they used the Linux `unzip`
-tool, which Windows doesn't have. The tests now verify Excel files with a built‑in checker; see the latest workflow run
-for the current Windows result.
+Results:
+- Linux (Node 22): **97 passed, 0 failed**.
+- **Windows** (GitHub Actions `windows-latest`, run 49523593038): **97 passed, 0 failed**. (The very first Windows run
+  failed 12 export tests only because they used the Linux `unzip` tool; they now verify Excel files with a built‑in checker.)
 
 Extra manual check: exported `.xlsx` files were opened with *openpyxl* and `.pdf` files with *pypdf* (strict mode) — both read correctly.
 
@@ -44,7 +44,7 @@ Extra manual check: exported `.xlsx` files were opened with *openpyxl* and `.pdf
 Drives the real screens like a person: first‑time setup → recovery key → billing login with the PIN keypad → open drawer
 ₹10,000 → quick bill ₹1,550, customer paid ₹1,600 → **change ₹50 shown** → payout ₹500 → owner dashboard shows
 **expected closing cash ₹11,050**, sales ₹1,550 and expense ₹500 → API cross‑check → no browser console errors.
-Result: all checks passed. Screenshots are saved to `test-results/e2e/`.
+Result: all 13 checks passed on Linux and on Windows. Screenshots are saved to `test-results/e2e/`.
 
 ## 3. Desktop app smoke test — `tests/e2e/electron-smoke.mjs` (Electron)
 Starts the real **ShopPOS Server** and **ShopPOS Terminal** apps:
@@ -54,7 +54,9 @@ Starts the real **ShopPOS Server** and **ShopPOS Terminal** apps:
 - the database is created in the app data folder; the server answers on the LAN port;
 - a pairing code is created; the Terminal app discovers the server by UDP broadcast, pairs, opens the billing screen and records a UPI sale.
 
-Result on Linux (Xvfb): all checks passed. The packaged Linux build of ShopPOS Server was also started and answered `/api/health`.
+Result: all 16 checks passed on Linux (Xvfb) and on **Windows**. The packaged Linux build of ShopPOS Server was also started
+and answered `/api/health`. The same Windows run built both NSIS installers (`ShopPOS-Server-Setup-1.0.0.exe`,
+`ShopPOS-Terminal-Setup-1.0.0.exe`); they were **built** there but have not yet been installed and clicked through by a person.
 
 ## 4. What was not tested
 See [HARDWARE-TEST-CHECKLIST.md](HARDWARE-TEST-CHECKLIST.md): physical Bluetooth/USB/driver printers, cash drawer,
