@@ -1,0 +1,142 @@
+// End-to-end test through the real UI in a real browser, against a real server and database.
+// Scenario from the specification: opening ₹10,000, cash sale ₹1,550 paid ₹1,600 → change ₹50,
+// cash expense ₹500 → expected drawer cash ₹11,050.
+// Run: npm run build && npm run test:e2e   (needs Playwright + Chromium installed)
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); } catch { console.error('Playwright is not installed. Install it with: npm i -D playwright && npx playwright install chromium'); process.exit(2); }
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shoppos-e2e-'));
+const shotDir = path.join(root, 'test-results', 'e2e');
+fs.mkdirSync(shotDir, { recursive: true });
+const port = 5600 + Math.floor(Math.random() * 300);
+const base = `http://127.0.0.1:${port}`;
+
+const results = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
+
+const server = spawn(process.execPath, [path.join(root, 'dist/server/standalone.cjs'), '--data', dataDir, '--port', String(port), '--no-discovery'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let serverLog = '';
+server.stdout.on('data', (d) => (serverLog += d));
+server.stderr.on('data', (d) => (serverLog += d));
+
+async function waitHealth() {
+  for (let i = 0; i < 100; i++) {
+    try { const r = await fetch(base + '/api/health'); if (r.ok) return; } catch { /* retry */ }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('server did not start:\n' + serverLog);
+}
+
+let browser;
+let exitCode = 1;
+try {
+  await waitHealth();
+  browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 } });
+  const errors = [];
+  ctx.on('weberror', (e) => errors.push(String(e.error())));
+
+  // ---- 1. First-time setup in the owner dashboard
+  const admin = await ctx.newPage();
+  admin.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await admin.goto(base + '/');
+  await admin.getByLabel('Shop name (printed on receipts)').fill('Sharma General Store');
+  await admin.getByLabel('State').fill('Karnataka');
+  await admin.getByRole('button', { name: 'Next' }).click();
+  await admin.getByLabel('Your name').fill('Ravi Sharma');
+  await admin.getByLabel('Password', { exact: true }).fill('Owner123pass');
+  await admin.getByLabel('Repeat password').fill('Owner123pass');
+  await admin.getByLabel('PIN (4–8 digits, for billing and approvals)').fill('2580');
+  await admin.getByRole('button', { name: 'Finish setup' }).click();
+  const rk = (await admin.getByTestId('recovery-key').innerText()).trim();
+  check('Recovery key shown once after setup', /^[A-Z2-9]{4}(-[A-Z2-9]{4}){4}$/.test(rk));
+  await admin.getByLabel('I have written down the recovery key').check();
+  await admin.getByRole('button', { name: 'Continue to dashboard' }).click();
+  await admin.getByRole("heading", { name: "Overview", exact: true }).first().waitFor({ timeout: 10000 });
+  check('Owner completes first-time setup and reaches the dashboard', true);
+  await admin.screenshot({ path: path.join(shotDir, '01-dashboard-empty.png') });
+
+  // ---- 2. Billing screen: log in with employee code + PIN keypad
+  const pos = await ctx.newPage();
+  pos.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await pos.goto(base + '/pos');
+  await pos.getByPlaceholder('Employee code').fill('OWNER');
+  for (const k of '2580') await pos.getByRole('button', { name: k, exact: true }).click();
+  await pos.getByRole('button', { name: 'Start billing' }).click();
+
+  // ---- 3. Open the drawer with ₹10,000
+  await pos.getByLabel('Opening cash').fill('10000');
+  await pos.getByRole('button', { name: 'Open drawer and start billing' }).click();
+  await pos.getByLabel('Bill amount').waitFor();
+  check('Drawer opened with ₹10,000', true);
+
+  // ---- 4. Quick cash bill: ₹1,550, customer pays ₹1,600
+  await pos.getByLabel('Bill amount').fill('1550');
+  await pos.getByLabel('Bill amount').press('Enter');
+  await pos.locator('#paid').fill('1600');
+  const liveChange = await pos.locator('.quick').getByText('₹50.00').first().isVisible().catch(() => false);
+  check('Change ₹50 shown live before completing', liveChange);
+  await pos.locator('#paid').press('Enter');
+  const last = pos.getByTestId('last-bill');
+  await last.waitFor({ timeout: 10000 });
+  const lastText = await last.innerText();
+  check('Completed bill shows change returned ₹50', /Change returned\s*₹50\.00/.test(lastText), lastText.replace(/\s+/g, ' '));
+  const billNo = (lastText.match(/INV\/\d\d-\d\d\/\d+/) || [])[0];
+  check('Bill gets a unique bill number', !!billNo, billNo);
+  await pos.screenshot({ path: path.join(shotDir, '02-pos-after-sale.png') });
+
+  // ---- 5. Duplicate-click protection: the form was reset, completing again is disabled
+  const disabled = await pos.getByRole('button', { name: /Complete sale/ }).isDisabled();
+  check('Complete button disabled after sale (form cleared)', disabled);
+
+  // ---- 6. Cash expense ₹500 paid from the drawer
+  await pos.getByRole('button', { name: 'Pay out' }).click();
+  const dlg = pos.getByRole('dialog');
+  await dlg.getByLabel('Amount', { exact: true }).fill('500');
+  await dlg.getByLabel('Category').selectOption({ index: 1 });
+  await dlg.getByLabel('What was it for?').fill('Cleaning supplies');
+  await dlg.getByRole('button', { name: 'Record payout' }).click();
+  await pos.getByText('Payout recorded').waitFor();
+  check('Cash expense ₹500 recorded from the billing screen', true);
+
+  // ---- 7. Dashboard reflects the numbers
+  await admin.reload();
+  const expected = admin.getByTestId('expected-cash');
+  await expected.waitFor();
+  const exp = (await expected.innerText()).trim();
+  check('Dashboard expected closing cash is ₹11,050', exp === '₹11,050.00', exp);
+  const body = await admin.locator('body').innerText();
+  check('Dashboard shows sales total ₹1,550', body.includes('₹1,550.00'));
+  check('Dashboard shows the expense ₹500', body.includes('₹500.00'));
+  await admin.screenshot({ path: path.join(shotDir, '03-dashboard-after-sale.png'), fullPage: true });
+
+  // ---- 8. Cross-check with the API (same numbers the UI shows)
+  const token = await admin.evaluate(() => sessionStorage.getItem('shoppos.admin.token'));
+  if (token) {
+    const r = await fetch(base + '/api/admin/dashboard', { headers: { Authorization: `Bearer ${token}` } });
+    const d = await r.json();
+    check('API: expected cash 1105000 paise', d?.cash?.expected === 1105000, String(d?.cash?.expected));
+  }
+
+  check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
+  exitCode = results.every((r) => r.ok) ? 0 : 1;
+} catch (e) {
+  console.error('E2E aborted:', e);
+  check('E2E run completed without exceptions', false, String(e?.message ?? e));
+} finally {
+  await browser?.close();
+  server.kill();
+  try { fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* files may still be locked on Windows */ }
+  const passed = results.filter((r) => r.ok).length;
+  console.log(`\n${passed}/${results.length} checks passed. Screenshots: ${shotDir}`);
+  process.exit(exitCode);
+}
