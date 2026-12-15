@@ -6,6 +6,8 @@ import { createAppWindow, handleAppProtocol, iconPath, initLog, log, registerSch
 import { startShopServer, DEFAULT_PORT, type ShopServer } from '../server/server';
 
 app.setName('ShopPOS Server');
+// Keep each app's settings and data in its own folder, e.g. %APPDATA%\ShopPOS Server (survives uninstall and updates).
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'ShopPOS Server'));
 if (process.platform === 'win32') app.setAppUserModelId('in.shoppos.server');
 registerScheme();
 process.removeAllListeners('warning');

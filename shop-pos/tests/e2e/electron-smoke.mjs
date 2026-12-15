@@ -99,7 +99,7 @@ try {
   await termApp?.close().catch(() => {});
   // The server app keeps running in the tray when its window closes; close() ends the process.
   await serverApp?.close().catch(() => {});
-  fs.rmSync(tmp, { recursive: true, force: true });
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* files may still be locked on Windows */ }
   const ok = results.filter(Boolean).length;
   console.log(`\n${ok}/${results.length} checks passed.`);
   process.exit(results.every(Boolean) ? 0 : 1);

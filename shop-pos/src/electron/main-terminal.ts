@@ -7,6 +7,8 @@ import path from 'node:path';
 import { APP_SCHEME, createAppWindow, handleAppProtocol, initLog, log, registerScheme, setupDeviceAccess } from './common';
 
 app.setName('ShopPOS Terminal');
+// Keep each app's settings and data in its own folder, e.g. %APPDATA%\ShopPOS Terminal (survives uninstall and updates).
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'ShopPOS Terminal'));
 if (process.platform === 'win32') app.setAppUserModelId('in.shoppos.terminal');
 registerScheme();
 

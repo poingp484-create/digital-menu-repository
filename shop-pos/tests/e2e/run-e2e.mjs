@@ -131,7 +131,7 @@ try {
 } finally {
   await browser?.close();
   server.kill();
-  fs.rmSync(dataDir, { recursive: true, force: true });
+  try { fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch { /* files may still be locked on Windows */ }
   const passed = results.filter((r) => r.ok).length;
   console.log(`\n${passed}/${results.length} checks passed. Screenshots: ${shotDir}`);
   process.exit(exitCode);

@@ -1,0 +1,69 @@
+# Builds and tests ShopPOS on a real Windows machine and produces the two installers.
+# Download them from the run page: Actions → "ShopPOS Windows build" → Artifacts.
+name: ShopPOS Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'shop-pos/**'
+      - '.github/workflows/shop-pos-windows.yml'
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: shop-pos
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: shop-pos/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Install test browser
+        run: npx playwright install chromium
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit and API tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: End-to-end test (browser)
+        run: npm run test:e2e
+
+      - name: Desktop app smoke test (Electron on Windows)
+        run: npm run test:electron
+
+      - name: Build Windows installers
+        run: |
+          npx electron-builder --config build/server.builder.cjs --win --publish never
+          npx electron-builder --config build/terminal.builder.cjs --win --publish never
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShopPOS-Windows-installers
+          path: |
+            shop-pos/release/server/*.exe
+            shop-pos/release/terminal/*.exe
+          if-no-files-found: error
+
+      - name: Upload test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshots
+          path: shop-pos/test-results/
+          if-no-files-found: ignore
