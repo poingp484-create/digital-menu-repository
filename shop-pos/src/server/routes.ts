@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { randomInt } from 'node:crypto';
 import type { Db, Row } from './db';
 import { bizDate, nowIso, DEFAULT_BACKUP, DEFAULT_BILLING, DEFAULT_RECEIPT, DEFAULT_SECURITY, DEFAULT_SHOP, type BackupSettings, type BillingSettings, type SecuritySettings, type ShopSettings, type ReceiptSettings } from './db';
 import { ApiError, Router, bool, dateStr, int, optId, raw, str, type Req } from './http';
@@ -37,6 +38,20 @@ function noteIpFailure(ip: string): void {
   const f = ipFailures.get(ip);
   if (!f || Date.now() - f.since > 10 * 60_000) ipFailures.set(ip, { n: 1, since: Date.now() });
   else f.n++;
+}
+
+// Owner recovery key: shown once at setup, stored only as a hash, usable only on the server computer.
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newRecoveryKey(): string {
+  let k = '';
+  for (let i = 0; i < 20; i++) k += RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)];
+  return k.match(/.{4}/g)!.join('-');
+}
+const normRecovery = (k: string) => k.toUpperCase().replace(/[^A-Z0-9]/g, '');
+function storeRecoveryKey(d: Db): string {
+  const key = newRecoveryKey();
+  d.setSetting('recovery', { hash: hashSecret(normRecovery(key)), createdAt: nowIso() });
+  return key;
 }
 
 function actor(req: Req): Actor {
@@ -153,7 +168,37 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       const local = d.get('SELECT id FROM devices WHERE is_local = 1')!;
       audit(d, { userId: r.lastInsertRowid, deviceId: local.id, ip: req.ip, action: 'setup.complete', details: { shop: shopSettings.name } });
       const token = createSession(d, r.lastInsertRowid, 'admin', local.id);
-      return { token, user: publicUser(d.get('SELECT * FROM users WHERE id = ?', r.lastInsertRowid)!) };
+      const recoveryKey = storeRecoveryKey(d);
+      return { token, recoveryKey, user: publicUser(d.get('SELECT * FROM users WHERE id = ?', r.lastInsertRowid)!) };
+    });
+  });
+
+  // Forgotten owner password: reset with the recovery key, only on the server computer itself.
+  router.post('/api/recovery/reset-owner', (req) => {
+    if (!req.isLocal) throw new ApiError(403, 'Password recovery only works on the server computer itself');
+    throttleIp(req.ip);
+    const d = db();
+    const rec = d.getSetting<{ hash?: string }>('recovery', {});
+    if (!rec.hash) throw new ApiError(400, 'No recovery key exists for this shop. See the Backup and recovery guide.');
+    const key = str(req.body?.recoveryKey, 'Recovery key', { max: 60 });
+    if (!verifySecret(normRecovery(key), rec.hash)) {
+      noteIpFailure(req.ip);
+      audit(d, { ip: req.ip, action: 'auth.recovery_failed', severity: 'alert' });
+      throw new ApiError(400, 'The recovery key is not correct');
+    }
+    const password = str(req.body?.newPassword, 'New password', { max: 200 });
+    validateSecretStrength('password', password);
+    const pin = req.body?.newPin ? str(req.body.newPin, 'PIN', { max: 8 }) : null;
+    if (pin) validateSecretStrength('pin', pin);
+    return d.tx(() => {
+      const owner = d.get('SELECT * FROM users WHERE role = ? ORDER BY id LIMIT 1', 'owner');
+      if (!owner) throw new ApiError(400, 'No owner account found');
+      d.run('UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = NULL, active = 1, updated_at = ? WHERE id = ?', hashSecret(password), nowIso(), owner.id);
+      if (pin) d.run('UPDATE users SET pin_hash = ? WHERE id = ?', hashSecret(pin), owner.id);
+      d.run('UPDATE sessions SET revoked = 1 WHERE user_id = ?', owner.id);
+      const next = storeRecoveryKey(d); // a used key is replaced
+      audit(d, { userId: owner.id, ip: req.ip, action: 'auth.owner_recovered', entity: 'user', entityId: owner.id, severity: 'warning', details: { pinReset: !!pin } });
+      return { ok: true, username: owner.username, recoveryKey: next };
     });
   });
 
@@ -227,6 +272,16 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
   router.post('/api/auth/admin-logout', device, admin, logout);
   router.get('/api/auth/pos-me', device, pos, (req) => ({ user: getUser(req) }));
   router.get('/api/auth/admin-me', device, admin, (req) => ({ user: getUser(req) }));
+
+  router.post('/api/admin/recovery-key', device, admin, (req) => {
+    requireOwner(req);
+    const d = db();
+    const u = d.get('SELECT * FROM users WHERE id = ?', getUser(req).id)!;
+    if (!verifySecret(str(req.body?.password, 'Password', { max: 200 }), u.password_hash)) throw new ApiError(400, 'Password is wrong');
+    const recoveryKey = storeRecoveryKey(d);
+    audit(d, { userId: u.id, ip: req.ip, action: 'auth.recovery_key_created', severity: 'warning' });
+    return { recoveryKey };
+  });
 
   router.post('/api/auth/change-password', device, admin, (req) => {
     const d = db();

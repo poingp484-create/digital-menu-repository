@@ -1,0 +1,86 @@
+# ShopPOS — Owner / administrator manual
+
+Open the dashboard from the **ShopPOS Server** icon (or tray icon → *Open owner dashboard*). Sign in with your
+username and password. The dashboard signs you out after 15 minutes without use (configurable).
+
+Roles:
+- **Owner** – everything, including security settings, backups and restore.
+- **Administrator / manager** – dashboard, approvals, employees, reports; not restore or security settings.
+- **Cashier** – billing screen only; can never sign in to the dashboard.
+
+## Overview
+Choose a period: Today, Yesterday, Last 7 days, Last 30 days, This month, This year, or Custom dates. Each figure is
+compared with the previous period of the same length (▲/▼ %).
+
+Figures: total sales, transactions, average bill, net sales after refunds, cash / UPI / card collections, expenses,
+opening cash, **expected closing cash**, counted cash, discrepancy, employee activity, sales by hour/day/month,
+payment mix, alerts (refunds waiting for approval, low stock, cash differences, failed logins) and the latest bills.
+It refreshes every 10 seconds, so bills from all counters appear live.
+
+### How expected cash is calculated
+```
+Expected cash = Opening cash
+              + cash received from customers − change given
+              − cash expenses paid from the drawer − cash withdrawals
+              + cash deposits/top-ups
+              − approved cash refunds
+```
+UPI and card payments are **not** in the drawer, so they are not included.
+Example: opening ₹10,000 + cash sale ₹1,550 (customer gave ₹1,600, change ₹50) − tea expense ₹500 = **₹11,050**.
+
+## Transactions
+Search all bills by date, bill number, employee, payment method or counter. Open a bill to see items, payments,
+GST, refunds, print history (original and duplicates) and to print. Bills can never be edited or deleted.
+
+## Approvals
+Refunds and cancellations requested by employees wait here. **Approve** or **Reject** with a note. A cash refund
+is taken from the drawer of the counter where it was requested; that drawer must be open with enough cash.
+A decided request cannot be changed.
+
+## Cash & drawers
+Each counter has a drawer session: opened with an opening count, closed with an actual count. You see:
+expected vs counted cash and the **discrepancy** (an alert is raised above the limit set in Settings → Security,
+default ₹100). Record **withdrawals** (e.g. cash taken to the bank) and **deposits** (top-ups) with a reason —
+every movement is logged with time, person and reason, and can never be overwritten. Closed sessions are final.
+
+## Expenses
+Record expenses by category, payment method, and whether the cash came out of a drawer. Attach a photo or PDF of
+the receipt. Mistakes are **voided** with a reason (kept in the record), never deleted.
+
+## Inventory
+Products: name, SKU, barcode, category, HSN code, GST rate, price inclusive/exclusive of GST, cost, stock,
+low‑stock level, unit. **Adjust stock** (damage, count correction…) with a reason. **Purchases** from suppliers
+increase stock. Every change is in the stock history. Sales reduce stock and approved item refunds return it.
+
+## Employees
+Add employees (name, code, PIN, role). Choose permissions for each cashier: itemised billing, discounts, refund
+requests, reprinting, opening/closing the drawer, cash payouts, viewing stock. You can reset a PIN, unlock a locked
+account, end a forgotten shift, disable an employee (their history stays) and view their activity and attendance.
+
+## Reports and exports
+Daily / weekly / monthly / yearly sales, transactions, employee performance, payment methods, expenses, cash
+sessions, inventory valuation, stock movements, refunds, GST summary (CGST/SGST/IGST by rate and HSN), attendance
+and audit log. Export each as **PDF, Excel (.xlsx), CSV**, or print. Exports protect against spreadsheet formula injection.
+
+## Audit & security
+Every important action (logins, sales, refunds, cash movements, setting changes, backups…) is written to an audit
+log that cannot be edited. Bills and the audit log are linked by a tamper‑evident hash chain. **Run check now**
+(integrity check) verifies the database file, both chains and that no bill numbers are missing.
+
+## Settings
+- **Shop & GST** – shop details, GSTIN, state. Without GST registration, receipts are plain receipts (no tax lines).
+- **Billing** – bill prefix, rounding of itemised bills to the rupee, GST rate included in quick bills, cashier discount limit.
+- **Receipt** – header/footer text and options, with preview.
+- **Printer (this computer)** – printers are set up per computer; see the printer guide.
+- **Payment methods** – add/enable/disable methods (cash, UPI, card and others).
+- **Counters & devices** – counters (registers), *Connect a new computer* (pairing code), rename or remove devices.
+- **Backups** – see [Backup and recovery](BACKUP-AND-RECOVERY.md).
+- **Security** – screen lock and sign‑out times, maximum session length, discrepancy alert limit (owner only), change your
+  password, and (owner) create a new **recovery key** for a forgotten owner password.
+- **Network & about** – server address for counters, data folder, version.
+
+## Daily routine (suggested)
+1. Morning: counters open drawers with the counted opening cash.
+2. During the day: check Approvals when the badge shows a number.
+3. Evening: each counter **closes the drawer** with a count; review discrepancies on Cash & drawers.
+4. Weekly: copy the latest backup to a USB drive (Settings → Backups → Download).

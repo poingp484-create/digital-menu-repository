@@ -2,8 +2,39 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { client, createCashier, key, OWNER, posLogin, setupShop, startTestServer, tempDir, type Client } from '../helpers';
 import type { ShopServer } from '../../src/server/server';
+
+/** Minimal ZIP reader used only to verify exported files: returns entry names, throws on any corruption. */
+function verifyZip(buf: Buffer): string[] {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) throw new Error('no end of central directory');
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const names: string[] = [];
+  for (let i = 0; i < count; i++) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('bad central directory entry');
+    const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
+    const csize = buf.readUInt32LE(p + 20);
+    const usize = buf.readUInt32LE(p + 24);
+    const nlen = buf.readUInt16LE(p + 28);
+    const elen = buf.readUInt16LE(p + 30);
+    const clen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nlen).toString('utf8');
+    if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error(`bad local header for ${name}`);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const raw = buf.subarray(start, start + csize);
+    const data = method === 0 ? raw : method === 8 ? zlib.inflateRawSync(raw) : (() => { throw new Error(`method ${method}`); })();
+    if (data.length !== usize) throw new Error(`size mismatch for ${name}`);
+    if (zlib.crc32(data) !== crc) throw new Error(`CRC mismatch for ${name}`);
+    names.push(name);
+    p += 46 + nlen + elen + clen;
+  }
+  return names;
+}
 
 let dir: string;
 let srv: ShopServer & { dataDir: string };
@@ -117,9 +148,15 @@ describe('reports and exports', () => {
       expect(x.buf.subarray(0, 2).toString()).toBe('PK');
       const f = path.join(dir, `${t}.xlsx`);
       fs.writeFileSync(f, x.buf);
-      // Validate the archive with the system unzip tool (CRC check of every part).
-      const out = execFileSync('unzip', ['-t', f]).toString();
-      expect(out).toContain('No errors detected');
+      // Independent check of the archive: every part decompresses and matches its CRC-32.
+      const parts = verifyZip(x.buf);
+      expect(parts).toContain('[Content_Types].xml');
+      expect(parts).toContain('xl/worksheets/sheet1.xml');
+      // Also with the system unzip tool where it exists (Linux/macOS).
+      if (process.platform !== 'win32') {
+        try { expect(execFileSync('unzip', ['-t', f]).toString()).toContain('No errors detected'); }
+        catch (e: any) { if (e.code !== 'ENOENT') throw e; }
+      }
       const pdf = await admin.call('GET', `/api/admin/reports/${t}/export?format=pdf`);
       expect(pdf.buf.subarray(0, 8).toString()).toBe('%PDF-1.4');
       expect(pdf.buf.toString('latin1')).toContain('%%EOF');

@@ -258,6 +258,31 @@ function BackupsTab({ v, reload }: { v: any; reload: () => void }) {
   );
 }
 
+function RecoveryKeyPanel() {
+  const [pw, setPw] = useState('');
+  const [key, setKey] = useState('');
+  return (
+    <div className="panel panel-b col" style={{ gap: 14 }}>
+      <h3>Owner recovery key</h3>
+      <p className="small muted">The recovery key resets the owner password if it is forgotten (on the server computer only). Create a new one if the old key was lost or seen by someone else — the old key stops working immediately.</p>
+      {key ? (
+        <>
+          <div className="mono" style={{ fontSize: 22, padding: '14px 16px', border: '1px dashed var(--line)', borderRadius: 10, textAlign: 'center', userSelect: 'all' }}>{key}</div>
+          <p className="small">Write this down now and keep it somewhere safe. It will not be shown again.</p>
+          <div><button className="btn" onClick={() => setKey('')}>I have written it down</button></div>
+        </>
+      ) : (
+        <div className="row">
+          <Field label="Your password" className="grow"><input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field>
+          <button className="btn" style={{ alignSelf: 'flex-end' }} disabled={!pw} onClick={async () => {
+            try { setKey((await adminApi.post('/api/admin/recovery-key', { password: pw })).recoveryKey); setPw(''); } catch (e) { toast(errMsg(e), 'error'); }
+          }}>Create new recovery key</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SecurityTab({ v, reload }: { v: any; reload: () => void }) {
   const { user } = useAdmin();
   const [f, setF] = useState(v);
@@ -288,6 +313,7 @@ function SecurityTab({ v, reload }: { v: any; reload: () => void }) {
           try { await adminApi.post('/api/auth/change-password', { current: pw.current, next: pw.next }); setPw({ current: '', next: '', next2: '' }); toast('Password changed', 'ok'); } catch (e) { toast(errMsg(e), 'error'); }
         }}>Change password</button></div>
       </div>
+      {owner && <RecoveryKeyPanel />}
     </div>
   );
 }

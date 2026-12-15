@@ -57,6 +57,10 @@ try {
   await admin.getByLabel('Repeat password').fill('Owner123pass');
   await admin.getByLabel('PIN (4–8 digits, for billing and approvals)').fill('2580');
   await admin.getByRole('button', { name: 'Finish setup' }).click();
+  const rk = (await admin.getByTestId('recovery-key').innerText()).trim();
+  check('Recovery key shown once after setup', /^[A-Z2-9]{4}(-[A-Z2-9]{4}){4}$/.test(rk));
+  await admin.getByLabel('I have written down the recovery key').check();
+  await admin.getByRole('button', { name: 'Continue to dashboard' }).click();
   await admin.getByRole("heading", { name: "Overview", exact: true }).first().waitFor({ timeout: 10000 });
   check('Owner completes first-time setup and reaches the dashboard', true);
   await admin.screenshot({ path: path.join(shotDir, '01-dashboard-empty.png') });

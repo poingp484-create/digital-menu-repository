@@ -1,0 +1,62 @@
+# ShopPOS — Testing report
+
+All results below come from real test runs against the real server and a real SQLite database. No figures are mocked.
+Hardware that was not available is listed in [HARDWARE-TEST-CHECKLIST.md](HARDWARE-TEST-CHECKLIST.md).
+
+## How to run
+```
+npm ci
+npm run typecheck      # TypeScript, strict mode
+npm test               # unit + API tests (vitest)
+npm run build
+npm run test:e2e       # real browser: setup → billing → dashboard
+npm run test:electron  # real desktop apps (on Linux: xvfb-run -a npm run test:electron)
+```
+The GitHub Actions workflow **ShopPOS Windows build** runs all of these on Windows (windows‑latest) and then builds the installers.
+
+## 1. Unit and API tests — 97 tests (`tests/unit`, `tests/api`)
+Each API test starts a real server on a free port with an empty database in a temporary folder and talks to it over HTTP.
+
+| Area | What is proved |
+|---|---|
+| Money & GST | Rupee parsing to paise, Indian number formatting, inclusive/exclusive GST, CGST+SGST split, IGST, discounts, round‑off, fractional quantities, financial‑year label. |
+| Payments | ₹1,550 paid ₹1,600 → ₹50 change; split UPI + cash; short payments and card over‑payment refused. |
+| Specification cash example | Opening ₹10,000 + cash sale ₹1,550 (paid ₹1,600, change ₹50) − cash expense ₹500 = **expected ₹11,050**. UPI/card never change expected cash; split counts only cash; withdrawals, deposits, approved cash refunds; blind close records the discrepancy. |
+| Concurrency & duplicates | **100 simultaneous bills** from several terminals → 100 unique, gap‑free bill numbers, none lost. Same request key twice → the same bill, not two. |
+| Immutability | UPDATE/DELETE of sales, payments, cash and stock movements and audit log fail even directly in the database; tampering is detected by the integrity check. |
+| Permissions | Every admin endpoint refuses a cashier token; no/forged tokens refused; cashier bootstrap contains no shop totals; cashier can't open other employees' bills, override prices, exceed the discount limit or reprint without permission. |
+| Authentication | scrypt hashes only; weak PINs refused; lockout after 5 wrong PINs; cashier can never get a dashboard session; idle sessions expire; disabling an employee ends sessions; setup only once and only on the server computer; owner recovery key works only locally, is single‑use and hashed. |
+| Refunds | Approval required; on‑the‑spot approval with owner PIN; cash refunds leave the right drawer. |
+| Inventory | Barcode lookup, stock deducted by sales, adjustments and purchases with immutable history. |
+| Devices | Unpaired computers refused; one‑time pairing code; a remote terminal bills and the sale appears on the server. |
+| Data | Data survives server restart; automatic startup backup; backup → more sales → restore → undo restore; non‑database file refused; only owner can restore; path traversal refused. |
+| Reports | All 12 report types as JSON, CSV, Excel and PDF; Excel archives verified part‑by‑part (CRC‑32); CSV formula injection neutralised; grouping by week/month/year. |
+| Receipts | Every line fits 58 mm/80 mm; DUPLICATE marker; ESC/POS bytes start with init, are ASCII only, end with cut; drawer kick; HTML for driver printers. |
+
+Latest local result (Linux, Node 22): **97 passed, 0 failed**.
+On Windows (GitHub Actions, first run): 80 passed; the 12 export tests failed only because they used the Linux `unzip`
+tool, which Windows doesn't have. The tests now verify Excel files with a built‑in checker; see the latest workflow run
+for the current Windows result.
+
+Extra manual check: exported `.xlsx` files were opened with *openpyxl* and `.pdf` files with *pypdf* (strict mode) — both read correctly.
+
+## 2. Browser end‑to‑end test — `tests/e2e/run-e2e.mjs` (Chromium)
+Drives the real screens like a person: first‑time setup → recovery key → billing login with the PIN keypad → open drawer
+₹10,000 → quick bill ₹1,550, customer paid ₹1,600 → **change ₹50 shown** → payout ₹500 → owner dashboard shows
+**expected closing cash ₹11,050**, sales ₹1,550 and expense ₹500 → API cross‑check → no browser console errors.
+Result: all checks passed. Screenshots are saved to `test-results/e2e/`.
+
+## 3. Desktop app smoke test — `tests/e2e/electron-smoke.mjs` (Electron)
+Starts the real **ShopPOS Server** and **ShopPOS Terminal** apps:
+- dashboard loads through the secure `app://` page; pages have no Node.js access;
+- Web Bluetooth and Web Serial are available to the page (needed for printers);
+- the OS printer list can be read; printing to a non‑existent printer reports a failure (no fake success);
+- the database is created in the app data folder; the server answers on the LAN port;
+- a pairing code is created; the Terminal app discovers the server by UDP broadcast, pairs, opens the billing screen and records a UPI sale.
+
+Result on Linux (Xvfb): all checks passed. The packaged Linux build of ShopPOS Server was also started and answered `/api/health`.
+
+## 4. What was not tested
+See [HARDWARE-TEST-CHECKLIST.md](HARDWARE-TEST-CHECKLIST.md): physical Bluetooth/USB/driver printers, cash drawer,
+barcode scanner, installing the `.exe` on a real Windows PC (installer UI, firewall rule, auto‑start, uninstall), and a
+multi‑computer network in a shop.

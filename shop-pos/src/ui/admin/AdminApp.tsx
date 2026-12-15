@@ -22,6 +22,8 @@ export function AdminApp() {
   const [screen, setScreen] = useState<Screen>('loading');
   const [user, setUser] = useState<AdminUser | null>(null);
   const [msg, setMsg] = useState('');
+  const [recoveryKey, setRecoveryKey] = useState('');
+  const [recovering, setRecovering] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -48,8 +50,10 @@ export function AdminApp() {
       {screen === 'offline' && (
         <div className="auth-wrap"><div className="auth-card"><Brand sub="Owner dashboard" /><h2>Server not reachable</h2><p className="muted">{msg}</p><button className="btn primary" onClick={load}>Retry</button></div></div>
       )}
-      {screen === 'setup' && <Setup onDone={(t) => { adminApi.setToken(t); load(); }} />}
-      {screen === 'login' && <Login msg={msg} onDone={(t) => { adminApi.setToken(t); setMsg(''); load(); }} />}
+      {screen === 'setup' && <Setup onDone={(t, key) => { adminApi.setToken(t); setRecoveryKey(key); }} />}
+      {screen === 'setup' && recoveryKey && <RecoveryKeyScreen recoveryKey={recoveryKey} onDone={() => { setRecoveryKey(''); load(); }} />}
+      {screen === 'login' && !recovering && <Login msg={msg} onForgot={() => setRecovering(true)} onDone={(t) => { adminApi.setToken(t); setMsg(''); load(); }} />}
+      {screen === 'login' && recovering && <Recover onBack={() => setRecovering(false)} />}
       {screen === 'app' && user && <Shell user={user} onLogout={() => { adminApi.post('/api/auth/admin-logout').catch(() => {}); adminApi.setToken(null); setUser(null); setScreen('login'); }} />}
       <Toasts />
       <DeviceChoosers />
@@ -57,7 +61,65 @@ export function AdminApp() {
   );
 }
 
-function Login({ msg, onDone }: { msg: string; onDone: (token: string) => void }) {
+/** Shown once after setup: the only way back in if the owner password is forgotten. */
+export function RecoveryKeyScreen({ recoveryKey, onDone }: { recoveryKey: string; onDone: () => void }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <div className="auth-wrap" style={{ position: 'fixed', inset: 0, zIndex: 50 }}>
+      <div className="auth-card wide">
+        <Brand sub="Owner recovery key" />
+        <h2>Write down your recovery key</h2>
+        <p className="muted">If you ever forget the owner password, this key lets you set a new one on this computer. There is no other way to recover the owner account. It is shown only now.</p>
+        <div className="mono" data-testid="recovery-key" style={{ fontSize: 24, letterSpacing: 1, padding: '16px 18px', background: 'var(--bg-soft, #f1f4f9)', border: '1px dashed var(--line)', borderRadius: 10, textAlign: 'center', userSelect: 'all' }}>{recoveryKey}</div>
+        <p className="small muted">Write it on paper and keep it somewhere safe away from the shop counter (not on this computer). Anyone with this key and access to this computer can take over the owner account.</p>
+        <label className="check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> I have written down the recovery key</label>
+        <div className="row"><span className="spacer" /><button className="btn primary" disabled={!ok} onClick={onDone}>Continue to dashboard</button></div>
+      </div>
+    </div>
+  );
+}
+
+function Recover({ onBack }: { onBack: () => void }) {
+  const [f, setF] = useState({ recoveryKey: '', newPassword: '', newPassword2: '', newPin: '' });
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ username: string; recoveryKey: string } | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (f.newPassword !== f.newPassword2) { setErr('The two passwords do not match'); return; }
+    setBusy(true);
+    setErr('');
+    try { setDone(await adminApi.post('/api/recovery/reset-owner', { recoveryKey: f.recoveryKey, newPassword: f.newPassword, newPin: f.newPin || undefined })); } catch (x) { setErr(errMsg(x)); } finally { setBusy(false); }
+  };
+  if (done) {
+    return (
+      <div className="auth-wrap"><div className="auth-card wide">
+        <Brand sub="Owner recovery" />
+        <div className="alert ok">The owner password was changed. Sign in as <b>{done.username}</b> with the new password.</div>
+        <p className="muted">Your old recovery key no longer works. This is your <b>new</b> recovery key — write it down:</p>
+        <div className="mono" style={{ fontSize: 22, padding: '14px 16px', border: '1px dashed var(--line)', borderRadius: 10, textAlign: 'center', userSelect: 'all' }}>{done.recoveryKey}</div>
+        <div className="row"><span className="spacer" /><button className="btn primary" onClick={onBack}>Go to sign in</button></div>
+      </div></div>
+    );
+  }
+  return (
+    <div className="auth-wrap">
+      <form className="auth-card" onSubmit={submit}>
+        <Brand sub="Owner recovery" />
+        <div><h2>Forgot the owner password?</h2><p className="small muted">Use the recovery key you wrote down during setup. This works only on the server computer. Other staff should ask the owner to reset their password.</p></div>
+        {err && <div className="alert error">{err}</div>}
+        <Field label="Recovery key"><input className="input mono" autoFocus value={f.recoveryKey} onChange={(e) => setF({ ...f, recoveryKey: e.target.value.toUpperCase() })} placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" /></Field>
+        <Field label="New password" hint="At least 8 characters with letters and numbers"><input className="input" type="password" value={f.newPassword} onChange={(e) => setF({ ...f, newPassword: e.target.value })} autoComplete="new-password" /></Field>
+        <Field label="Repeat new password"><input className="input" type="password" value={f.newPassword2} onChange={(e) => setF({ ...f, newPassword2: e.target.value })} autoComplete="new-password" /></Field>
+        <Field label="New PIN (optional)"><input className="input" type="password" inputMode="numeric" maxLength={8} value={f.newPin} onChange={(e) => setF({ ...f, newPin: e.target.value.replace(/\D/g, '') })} /></Field>
+        <button className="btn primary lg" disabled={busy || !f.recoveryKey || !f.newPassword}>{busy ? 'Checking…' : 'Set new password'}</button>
+        <button type="button" className="btn ghost" onClick={onBack}>Back to sign in</button>
+      </form>
+    </div>
+  );
+}
+
+function Login({ msg, onDone, onForgot }: { msg: string; onDone: (token: string) => void; onForgot: () => void }) {
   const [u, setU] = useState('');
   const [p, setP] = useState('');
   const [err, setErr] = useState(msg);
@@ -77,12 +139,13 @@ function Login({ msg, onDone }: { msg: string; onDone: (token: string) => void }
         <Field label="Username"><input className="input" autoFocus value={u} onChange={(e) => setU(e.target.value)} autoComplete="username" /></Field>
         <Field label="Password"><input className="input" type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" /></Field>
         <button className="btn primary lg" disabled={busy || !u || !p}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="button" className="btn ghost" onClick={onForgot}>Forgot the owner password?</button>
       </form>
     </div>
   );
 }
 
-function Setup({ onDone }: { onDone: (token: string) => void }) {
+function Setup({ onDone }: { onDone: (token: string, recoveryKey: string) => void }) {
   const [step, setStep] = useState(1);
   const [shop, setShop] = useState({ name: '', address: '', phone: '', email: '', state: '', gstRegistered: false, gstin: '' });
   const [owner, setOwner] = useState({ fullName: '', username: 'owner', password: '', password2: '', pin: '', employeeCode: 'OWNER' });
@@ -94,7 +157,7 @@ function Setup({ onDone }: { onDone: (token: string) => void }) {
     if (owner.password !== owner.password2) { setErr('The two passwords do not match'); return; }
     setBusy(true);
     setErr('');
-    try { onDone((await adminApi.post('/api/setup', { shop, owner })).token); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
+    try { const r = await adminApi.post('/api/setup', { shop, owner }); onDone(r.token, r.recoveryKey); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <div className="auth-wrap">
