@@ -1,0 +1,267 @@
+import { useState } from 'react';
+import { ExportButtons, RangePicker, adminApi, rangeQuery, useRange } from './common';
+import { Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
+import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
+import { fmtDate, fmtDateTime, todayStr } from '../lib/api';
+
+const GST_RATES = [0, 25, 100, 150, 300, 500, 1200, 1800, 2800, 4000];
+
+export function Inventory() {
+  const [tab, setTab] = useState<'products' | 'purchases' | 'suppliers'>('products');
+  return (
+    <div className="page">
+      <div className="page-h"><h1>Inventory</h1></div>
+      <div className="tabs">
+        {[['products', 'Products & stock'], ['purchases', 'Purchases'], ['suppliers', 'Suppliers']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k as any)}>{l}</button>)}
+      </div>
+      {tab === 'products' && <Products />}
+      {tab === 'purchases' && <Purchases />}
+      {tab === 'suppliers' && <Suppliers />}
+    </div>
+  );
+}
+
+function Products() {
+  const [q, setQ] = useState('');
+  const [lowOnly, setLowOnly] = useState(false);
+  const list = useAsync(() => adminApi.get(`/api/admin/products?q=${encodeURIComponent(q)}`), [q]);
+  const [edit, setEdit] = useState<any>(null);
+  const [adjust, setAdjust] = useState<any>(null);
+  const [history, setHistory] = useState<any>(null);
+  const rows = (list.data ?? []).filter((p: any) => !lowOnly || (p.track_stock && p.active && p.stock_milli <= p.low_stock_milli));
+  const [range] = useRange('today');
+  return (
+    <>
+      <div className="filters">
+        <input className="input" placeholder="Search name, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 280 }} />
+        <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Low stock only</label>
+        <span className="spacer" />
+        <ExportButtons type="inventory" range={range} />
+        <button className="btn primary" onClick={() => setEdit({})}>Add product</button>
+      </div>
+      <div className="panel table-wrap">
+        <table className="t">
+          <thead><tr><th>SKU</th><th>Product</th><th>Category</th><th className="num">Cost</th><th className="num">Price</th><th>GST</th><th className="num">Stock</th><th /></tr></thead>
+          <tbody>
+            {rows.map((p: any) => {
+              const low = p.track_stock && p.stock_milli <= p.low_stock_milli;
+              return (
+                <tr key={p.id} style={{ opacity: p.active ? 1 : 0.5 }}>
+                  <td className="mono small">{p.sku}</td>
+                  <td>{p.name}{p.barcode && <div className="small muted mono">{p.barcode}</div>}</td>
+                  <td>{p.category}</td>
+                  <td className="num">{formatINR(p.purchase_price)}</td>
+                  <td className="num">{formatINR(p.selling_price)}</td>
+                  <td className="small">{p.tax_rate_bp ? `${formatRate(p.tax_rate_bp)} ${p.price_includes_tax ? 'incl.' : 'extra'}` : '—'}</td>
+                  <td className="num">{p.track_stock ? <span style={{ color: low ? 'var(--red)' : undefined, fontWeight: low ? 650 : undefined }}>{formatQty(p.stock_milli)} {p.unit}</span> : <span className="faint">not tracked</span>}</td>
+                  <td>
+                    <div className="row" style={{ justifyContent: 'flex-end' }}>
+                      {p.track_stock ? <button className="btn sm" onClick={() => setAdjust(p)}>Adjust</button> : null}
+                      <button className="btn sm ghost" onClick={() => setHistory(p)}>History</button>
+                      <button className="btn sm ghost" onClick={() => setEdit(p)}>Edit</button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {rows.length === 0 && <div className="empty">{q || lowOnly ? 'No products match.' : 'No products yet. Inventory is optional: quick billing works without any products.'}</div>}
+      </div>
+      {edit && <ProductEditor p={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
+      {adjust && <Adjust p={adjust} onClose={() => setAdjust(null)} onDone={() => { setAdjust(null); list.reload(); }} />}
+      {history && <History p={history} onClose={() => setHistory(null)} />}
+    </>
+  );
+}
+
+function ProductEditor({ p, onClose, onDone }: { p: any; onClose: () => void; onDone: () => void }) {
+  const isNew = !p.id;
+  const cats = useAsync(() => adminApi.get('/api/admin/categories'), []);
+  const sups = useAsync(() => adminApi.get('/api/admin/suppliers'), []);
+  const [f, setF] = useState({
+    sku: p.sku ?? '', barcode: p.barcode ?? '', name: p.name ?? '', categoryId: p.category_id ?? '', supplierId: p.supplier_id ?? '', hsn: p.hsn ?? '', unit: p.unit ?? 'pcs',
+    purchasePrice: (p.purchase_price ?? null) as number | null, sellingPrice: (p.selling_price ?? null) as number | null, taxRateBp: p.tax_rate_bp ?? 0,
+    priceIncludesTax: p.price_includes_tax === undefined ? true : !!p.price_includes_tax, trackStock: p.track_stock === undefined ? true : !!p.track_stock,
+    lowStock: p.low_stock_milli !== undefined ? formatQty(p.low_stock_milli) : '0', openingStock: '0', active: p.active === undefined ? true : !!p.active,
+  });
+  const [newCat, setNewCat] = useState('');
+  const set = (k: Partial<typeof f>) => setF({ ...f, ...k });
+  const save = async () => {
+    try {
+      const body = { ...f, categoryId: f.categoryId || null, supplierId: f.supplierId || null, purchasePrice: f.purchasePrice ?? 0, lowStockMilli: parseQty(f.lowStock) ?? 0, openingStockMilli: parseQty(f.openingStock) ?? 0 };
+      if (isNew) await adminApi.post('/api/admin/products', body); else await adminApi.put(`/api/admin/products/${p.id}`, body);
+      toast('Product saved', 'ok');
+      onDone();
+    } catch (e) { toast(errMsg(e), 'error'); }
+  };
+  return (
+    <Modal title={isNew ? 'Add product' : `Edit ${p.name}`} size="wide" onClose={onClose} footer={<>
+      {!isNew && <label className="check" style={{ marginRight: 'auto' }}><input type="checkbox" checked={f.active} onChange={(e) => set({ active: e.target.checked })} /> Active (can be sold)</label>}
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={!f.sku.trim() || !f.name.trim() || f.sellingPrice === null} onClick={save}>Save</button>
+    </>}>
+      <div className="grid3">
+        <Field label="Product name" className="" ><input className="input" autoFocus value={f.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        <Field label="SKU / item code"><input className="input mono" value={f.sku} onChange={(e) => set({ sku: e.target.value })} /></Field>
+        <Field label="Barcode (optional)" hint="Scan it into this box"><input className="input mono" value={f.barcode} onChange={(e) => set({ barcode: e.target.value })} /></Field>
+        <Field label="Category">
+          <div className="row">
+            <select className="select" value={f.categoryId} onChange={(e) => set({ categoryId: e.target.value })}><option value="">None</option>{(cats.data ?? []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          </div>
+        </Field>
+        <Field label="New category">
+          <div className="row"><input className="input" value={newCat} onChange={(e) => setNewCat(e.target.value)} /><button className="btn sm" disabled={!newCat.trim()} onClick={async () => { try { const r = await adminApi.post('/api/admin/categories', { name: newCat }); setNewCat(''); cats.reload(); set({ categoryId: r.id }); } catch (e) { toast(errMsg(e), 'error'); } }}>Add</button></div>
+        </Field>
+        <Field label="Supplier"><select className="select" value={f.supplierId} onChange={(e) => set({ supplierId: e.target.value })}><option value="">None</option>{(sups.data ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        <Field label="Purchase price (cost)"><MoneyInput value={f.purchasePrice} onChange={(v) => set({ purchasePrice: v })} /></Field>
+        <Field label="Selling price"><MoneyInput value={f.sellingPrice} onChange={(v) => set({ sellingPrice: v })} /></Field>
+        <Field label="Unit"><select className="select" value={f.unit} onChange={(e) => set({ unit: e.target.value })}>{['pcs', 'kg', 'g', 'L', 'ml', 'm', 'box', 'pack', 'dozen', 'pair'].map((u) => <option key={u}>{u}</option>)}</select></Field>
+        <Field label="GST rate"><select className="select" value={f.taxRateBp} onChange={(e) => set({ taxRateBp: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r === 0 ? 'Nil / exempt' : formatRate(r)}</option>)}</select></Field>
+        <Field label="Selling price is"><select className="select" value={f.priceIncludesTax ? '1' : '0'} onChange={(e) => set({ priceIncludesTax: e.target.value === '1' })}><option value="1">Inclusive of GST (MRP style)</option><option value="0">Exclusive: GST added on top</option></select></Field>
+        <Field label="HSN / SAC code"><input className="input mono" value={f.hsn} onChange={(e) => set({ hsn: e.target.value })} /></Field>
+      </div>
+      <div className="grid3">
+        <label className="check"><input type="checkbox" checked={f.trackStock} onChange={(e) => set({ trackStock: e.target.checked })} /> Track stock for this product</label>
+        {f.trackStock && <Field label="Low stock alert at"><input className="input" value={f.lowStock} onChange={(e) => set({ lowStock: e.target.value })} /></Field>}
+        {f.trackStock && isNew && <Field label="Opening stock"><input className="input" value={f.openingStock} onChange={(e) => set({ openingStock: e.target.value })} /></Field>}
+      </div>
+      {!isNew && <p className="small muted">To change stock, use Adjust or record a purchase. Every change is kept in the history.</p>}
+    </Modal>
+  );
+}
+
+function Adjust({ p, onClose, onDone }: { p: any; onClose: () => void; onDone: () => void }) {
+  const [mode, setMode] = useState<'set' | 'delta'>('set');
+  const [qty, setQty] = useState('');
+  const [reason, setReason] = useState('');
+  return (
+    <Modal title={`Adjust stock · ${p.name}`} size="narrow" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={!qty || reason.trim().length < 3} onClick={async () => {
+        const neg = qty.trim().startsWith('-');
+        const v = parseQty(qty.replace('-', ''));
+        if (v === null) { toast('Enter a valid quantity', 'error'); return; }
+        try {
+          const r = await adminApi.post(`/api/admin/products/${p.id}/adjust`, mode === 'set' ? { newQtyMilli: v, reason } : { deltaMilli: neg ? -v : v, reason });
+          toast(`Stock is now ${formatQty(r.balance)}`, 'ok');
+          onDone();
+        } catch (e) { toast(errMsg(e), 'error'); }
+      }}>Save</button>
+    </>}>
+      <p>Current stock: <b>{formatQty(p.stock_milli)} {p.unit}</b></p>
+      <div className="seg"><button className={mode === 'set' ? 'on' : ''} onClick={() => setMode('set')}>Set counted quantity</button><button className={mode === 'delta' ? 'on' : ''} onClick={() => setMode('delta')}>Add / remove</button></div>
+      <Field label={mode === 'set' ? 'Counted quantity' : 'Change (use − to remove)'}><input className="input" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus /></Field>
+      <Field label="Reason"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. stock count, damaged, expired" /></Field>
+    </Modal>
+  );
+}
+
+function History({ p, onClose }: { p: any; onClose: () => void }) {
+  const h = useAsync(() => adminApi.get(`/api/admin/products/${p.id}/movements`), [p.id]);
+  return (
+    <Modal title={`Stock history · ${p.name}`} size="wide" onClose={onClose}>
+      <table className="t">
+        <thead><tr><th>When</th><th>Type</th><th className="num">Change</th><th className="num">Balance</th><th>Reference</th><th>By</th></tr></thead>
+        <tbody>{(h.data ?? []).map((m: any) => <tr key={m.id}><td>{fmtDateTime(m.created_at)}</td><td>{m.type}</td><td className="num" style={{ color: m.qty_milli < 0 ? 'var(--red)' : 'var(--green)' }}>{m.qty_milli > 0 ? '+' : ''}{formatQty(m.qty_milli)}</td><td className="num">{formatQty(m.balance_after)}</td><td>{m.reason}</td><td>{m.user_name}</td></tr>)}</tbody>
+      </table>
+      {h.data?.length === 0 && <div className="empty">No stock movements.</div>}
+    </Modal>
+  );
+}
+
+function Purchases() {
+  const [range, setRange] = useRange('month');
+  const list = useAsync(() => adminApi.get(`/api/admin/purchases?${rangeQuery(range)}`), [range.from, range.to]);
+  const [adding, setAdding] = useState(false);
+  return (
+    <>
+      <div className="filters"><RangePicker value={range} onChange={setRange} /><span className="spacer" /><button className="btn primary" onClick={() => setAdding(true)}>Record purchase</button></div>
+      <div className="panel table-wrap">
+        <table className="t">
+          <thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Items</th><th className="num">Total</th><th>By</th></tr></thead>
+          <tbody>{(list.data ?? []).map((p: any) => <tr key={p.id}><td>{fmtDate(p.purchase_date)}</td><td>{p.supplier || '—'}</td><td>{p.invoice_no}</td><td className="small">{p.items.map((i: any) => `${i.name} × ${formatQty(i.qty_milli)}`).join(', ')}</td><td className="num">{formatINR(p.total)}</td><td>{p.user_name}</td></tr>)}</tbody>
+        </table>
+        {list.data?.length === 0 && <div className="empty">No purchases recorded in this period.</div>}
+      </div>
+      {adding && <NewPurchase onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }} />}
+    </>
+  );
+}
+
+function NewPurchase({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const products = useAsync(() => adminApi.get('/api/admin/products'), []);
+  const sups = useAsync(() => adminApi.get('/api/admin/suppliers'), []);
+  const [f, setF] = useState({ supplierId: '', invoiceNo: '', date: todayStr(), note: '', updateCost: true });
+  const [lines, setLines] = useState<{ productId: string; qty: string; cost: number | null }[]>([{ productId: '', qty: '1', cost: null }]);
+  const total = lines.reduce((a, l) => a + Math.round(((parseQty(l.qty) ?? 0) * (l.cost ?? 0)) / 1000), 0);
+  const setLine = (i: number, k: Partial<(typeof lines)[0]>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...k } : l)));
+  return (
+    <Modal title="Record a purchase (stock received)" size="wide" onClose={onClose} footer={<>
+      <span className="muted" style={{ marginRight: 'auto' }}>Total {formatINR(total)}</span>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={lines.some((l) => !l.productId || !parseQty(l.qty) || l.cost === null)} onClick={async () => {
+        try {
+          await adminApi.post('/api/admin/purchases', { ...f, supplierId: f.supplierId || null, items: lines.map((l) => ({ productId: Number(l.productId), qtyMilli: parseQty(l.qty), unitCost: l.cost })) });
+          toast('Purchase recorded and stock updated', 'ok');
+          onDone();
+        } catch (e) { toast(errMsg(e), 'error'); }
+      }}>Save purchase</button>
+    </>}>
+      <div className="grid4">
+        <Field label="Supplier"><select className="select" value={f.supplierId} onChange={(e) => setF({ ...f, supplierId: e.target.value })}><option value="">—</option>{(sups.data ?? []).map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+        <Field label="Supplier invoice no"><input className="input" value={f.invoiceNo} onChange={(e) => setF({ ...f, invoiceNo: e.target.value })} /></Field>
+        <Field label="Date"><input type="date" className="input" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        <label className="check" style={{ alignSelf: 'end', height: 36 }}><input type="checkbox" checked={f.updateCost} onChange={(e) => setF({ ...f, updateCost: e.target.checked })} /> Update product cost</label>
+      </div>
+      {lines.map((l, i) => (
+        <div key={i} className="row" style={{ alignItems: 'flex-end' }}>
+          <Field label="Product" className="grow"><select className="select" value={l.productId} onChange={(e) => { const p = products.data?.find((x: any) => String(x.id) === e.target.value); setLine(i, { productId: e.target.value, cost: p?.purchase_price ?? l.cost }); }}><option value="">Choose…</option>{(products.data ?? []).filter((p: any) => p.active).map((p: any) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}</select></Field>
+          <Field label="Quantity"><input className="input" style={{ width: 100 }} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></Field>
+          <Field label="Cost per unit"><MoneyInput value={l.cost} onChange={(v) => setLine(i, { cost: v })} /></Field>
+          <button className="btn ghost" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))}>✕</button>
+        </div>
+      ))}
+      <div><button className="btn sm" onClick={() => setLines([...lines, { productId: '', qty: '1', cost: null }])}>+ Add line</button></div>
+    </Modal>
+  );
+}
+
+function Suppliers() {
+  const list = useAsync(() => adminApi.get('/api/admin/suppliers'), []);
+  const [edit, setEdit] = useState<any>(null);
+  return (
+    <>
+      <div className="filters"><span className="spacer" /><button className="btn primary" onClick={() => setEdit({})}>Add supplier</button></div>
+      <div className="panel table-wrap">
+        <table className="t">
+          <thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>GSTIN</th><th>Address</th><th /></tr></thead>
+          <tbody>{(list.data ?? []).map((s: any) => <tr key={s.id} style={{ opacity: s.active ? 1 : 0.5 }}><td>{s.name}</td><td>{s.phone}</td><td>{s.email}</td><td className="mono small">{s.gstin}</td><td className="small">{s.address}</td><td><button className="btn sm ghost" onClick={() => setEdit(s)}>Edit</button></td></tr>)}</tbody>
+        </table>
+        {list.data?.length === 0 && <div className="empty">No suppliers yet.</div>}
+      </div>
+      {edit && <SupplierEditor s={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
+    </>
+  );
+}
+
+function SupplierEditor({ s, onClose, onDone }: { s: any; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ name: s.name ?? '', phone: s.phone ?? '', email: s.email ?? '', gstin: s.gstin ?? '', address: s.address ?? '', active: s.active === undefined ? true : !!s.active });
+  return (
+    <Modal title={s.id ? 'Edit supplier' : 'Add supplier'} onClose={onClose} footer={<>
+      {s.id && <label className="check" style={{ marginRight: 'auto' }}><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Active</label>}
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={!f.name.trim()} onClick={async () => {
+        try { if (s.id) await adminApi.put(`/api/admin/suppliers/${s.id}`, f); else await adminApi.post('/api/admin/suppliers', f); onDone(); } catch (e) { toast(errMsg(e), 'error'); }
+      }}>Save</button>
+    </>}>
+      <div className="grid2">
+        <Field label="Name"><input className="input" autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Phone"><input className="input" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+        <Field label="Email"><input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label="GSTIN"><input className="input mono" maxLength={15} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} /></Field>
+      </div>
+      <Field label="Address"><textarea className="textarea" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
+    </Modal>
+  );
+}

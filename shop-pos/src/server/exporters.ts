@@ -312,5 +312,5 @@ td{padding:5px 6px;border-bottom:1px solid #e3e6ea}td.n,th.n{text-align:right}
 ${r.rows.map((row) => `<tr>${r.columns.map((c) => `<td class="${num(c.type) ? 'n' : ''}">${esc(displayValue(row[c.key], c.type))}</td>`).join('')}</tr>`).join('')}
 </tbody></table>${r.rows.length === 0 ? '<p>No records for this period.</p>' : ''}
 <div class="sum">${r.summary.map((s) => `<div><b>${esc(s.label)}</b><span>${esc(displayValue(s.value, s.type))}</span></div>`).join('')}</div>
-<script>window.onload=()=>{window.print()}</script></body></html>`;
+</body></html>`;
 }

@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from 'react';
+import { MoneyInput, toast } from '../lib/components';
+import { PaymentFields, SplitDialog, singlePayment, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
+import { posApi, printSale, usePos } from './context';
+import { formatINR } from '../../shared/money';
+import { fmtTime } from '../lib/api';
+
+/** Fast billing: type the bill amount, what the customer paid, and the change is shown instantly. */
+export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill: () => void }) {
+  const { boot } = usePos();
+  const [amount, setAmount] = useState<number | null>(null);
+  const [split, setSplit] = useState(false);
+  const [recent, setRecent] = useState<any[]>([]);
+  const pay = usePaymentState();
+  const amountRef = useRef<HTMLInputElement>(null);
+  const paidRef = useRef<HTMLInputElement>(null);
+  const { submit, busy } = useSubmitSale();
+
+  const loadRecent = () => posApi.get('/api/pos/sales/mine').then((r) => setRecent(r.slice(0, 6))).catch(() => {});
+  useEffect(() => { loadRecent(); }, [lastSale]);
+  useEffect(() => { amountRef.current?.focus(); }, []);
+
+  const finish = async (payments: PaymentLine[]) => {
+    const sale = await submit({ mode: 'quick', amount, payments });
+    if (sale) {
+      setAmount(null);
+      pay.reset();
+      setSplit(false);
+      setTimeout(() => amountRef.current?.focus(), 0);
+    }
+  };
+
+  const complete = () => {
+    const r = singlePayment(amount, pay);
+    if (r.error) { toast(r.error, 'error'); return; }
+    void finish(r.payments!);
+  };
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !split) { setAmount(null); pay.reset(); amountRef.current?.focus(); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  });
+
+  const lastChange = lastSale?.change_returned ?? 0;
+  return (
+    <div className="quick">
+      <div className="qcard">
+        <div className="col">
+          <label className="qlabel" htmlFor="bill-amount">Bill amount</label>
+          <div className="qbig">
+            <MoneyInput id="bill-amount" inputRef={amountRef} value={amount} onChange={setAmount} big ariaLabel="Bill amount"
+              onEnter={() => { if (!amount) return; if (pay.kind === 'cash') paidRef.current?.focus(); else complete(); }} />
+          </div>
+          {boot.billing.quickTaxRateBp > 0 && <span className="small muted">Includes GST at {boot.billing.quickTaxRateBp / 100}%.</span>}
+        </div>
+        <PaymentFields total={amount} s={pay} paidRef={paidRef} onEnter={complete} onSplit={() => amount && setSplit(true)} />
+        <button className="btn primary complete" disabled={busy || !amount} onClick={complete}>{busy ? 'Saving…' : `Complete sale${amount ? ' · ' + formatINR(amount) : ''}`} <span className="small" style={{ opacity: 0.6, marginLeft: 6 }}>Enter</span></button>
+        <p className="small faint">Enter moves from bill amount to customer paid, then completes. Esc clears. Alt+1…9 picks a payment method.</p>
+      </div>
+      <div className="side-list">
+        {lastSale ? (
+          <div className="last-bill" data-testid="last-bill">
+            <span className="small" style={{ color: '#9fb0c9' }}>Last bill · {lastSale.bill_no}</span>
+            <span className="small" style={{ color: '#c7d2e3' }}>Total {formatINR(lastSale.total)} · received {formatINR(lastSale.amount_received)}</span>
+            <span className="small" style={{ color: '#9fb0c9', marginTop: 4 }}>Change returned</span>
+            <span className="big">{formatINR(lastChange)}</span>
+            <div className="row" style={{ marginTop: 6 }}>
+              <button className="btn sm" onClick={() => printSale(lastSale.id)}>Print receipt</button>
+            </div>
+          </div>
+        ) : (
+          <div className="panel panel-b muted small">Completed bills appear here with the change to return.</div>
+        )}
+        <div className="row"><h3>My recent bills</h3><button className="btn ghost sm right" onClick={onOpenBill}>All (F4)</button></div>
+        <div>
+          {recent.length === 0 && <div className="small muted">No bills yet today.</div>}
+          {recent.map((s) => (
+            <div key={s.id} className="mini-bill" onClick={onOpenBill}>
+              <span><span className="mono small">{s.bill_no.split('/').pop()}</span> <span className="muted small">{fmtTime(s.created_at)} · {s.methods}</span></span>
+              <span className="num">{formatINR(s.total)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {split && amount && <SplitDialog total={amount} methods={boot.paymentMethods} onClose={() => setSplit(false)} onConfirm={finish} />}
+    </div>
+  );
+}
