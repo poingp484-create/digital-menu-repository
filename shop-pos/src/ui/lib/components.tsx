@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { formatINR, parseRupees } from '../../shared/money';
 
 // ---------------------------------------------------------------- toasts
@@ -79,10 +79,19 @@ export function Confirm(props: { title: string; text: ReactNode; confirmLabel?: 
 // ---------------------------------------------------------------- fields
 
 export function Field(props: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  // Link the label to a single form control so screen readers (and tests) can find it by name.
+  const autoId = useId();
+  let child = props.children;
+  let target: string | undefined;
+  if (isValidElement(child) && (typeof child.type !== 'string' || ['input', 'select', 'textarea'].includes(child.type))) {
+    const el = child as ReactElement<{ id?: string }>;
+    target = el.props.id ?? autoId;
+    if (!el.props.id) child = cloneElement(el, { id: target });
+  }
   return (
     <div className={`field ${props.className ?? ''}`}>
-      <label>{props.label}</label>
-      {props.children}
+      <label htmlFor={target}>{props.label}</label>
+      {child}
       {props.hint && <div className="hint">{props.hint}</div>}
     </div>
   );

@@ -65,6 +65,27 @@ function salesTotals(db: Db, r: Range) {
   };
 }
 
+/** Adds empty buckets so the chart shows the whole period (shop hours, every day, every month). */
+function fillTrend(rows: Row[], unit: 'hour' | 'day' | 'month', r: Range): Row[] {
+  const by = new Map(rows.map((x) => [String(x.bucket), x]));
+  const keys: (string | number)[] = [];
+  if (unit === 'hour') {
+    const hours = rows.map((x) => Number(x.bucket));
+    const lo = Math.min(8, ...hours);
+    const hi = Math.max(21, ...hours);
+    for (let h = lo; h <= hi; h++) keys.push(h);
+  } else {
+    const d = new Date(r.from + 'T00:00:00Z');
+    const end = new Date(r.to + 'T00:00:00Z');
+    while (d <= end) {
+      const k = d.toISOString().slice(0, unit === 'day' ? 10 : 7);
+      if (keys[keys.length - 1] !== k) keys.push(k);
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+  }
+  return keys.map((k) => by.get(String(k)) ?? { bucket: k, bills: 0, total: 0 });
+}
+
 export function dashboard(db: Db, r: Range) {
   const cur = salesTotals(db, r);
   const prevRange = previousRange(r);
@@ -79,6 +100,7 @@ export function dashboard(db: Db, r: Range) {
     trend = db.all(`SELECT substr(biz_date,1,7) bucket, COUNT(*) bills, SUM(total) total FROM sales WHERE biz_date BETWEEN ? AND ? GROUP BY bucket ORDER BY bucket`, r.from, r.to);
   }
   const trendUnit = n === 1 ? 'hour' : n <= 62 ? 'day' : 'month';
+  trend = fillTrend(trend, trendUnit, r);
 
   // Cash: sessions opened in range.
   const sessions = db.all(

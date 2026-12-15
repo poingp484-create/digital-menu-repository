@@ -4,3 +4,4 @@ release/
 *.log
 /data/
 /test-data/
+/test-results/

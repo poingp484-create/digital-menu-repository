@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 export const APP_SCHEME = 'app';
 
 export function registerScheme(): void {
+  // Web Bluetooth is on by default on Windows and macOS; on Linux Chromium keeps it behind a flag.
+  if (process.platform === 'linux') app.commandLine.appendSwitch('enable-experimental-web-platform-features');
   protocol.registerSchemesAsPrivileged([
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } },
   ]);
@@ -207,6 +209,7 @@ export function createAppWindow(opts: { page: string; kind: 'server' | 'terminal
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      spellcheck: false, // avoids downloading dictionaries from the internet
       additionalArguments: [`--shoppos-kind=${opts.kind}`, `--shoppos-version=${app.getVersion()}`],
     },
   });

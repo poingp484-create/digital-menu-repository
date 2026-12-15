@@ -4,9 +4,9 @@ import { Spinner, errMsg } from '../lib/components';
 import { formatINR } from '../../shared/money';
 import { fmtTime, fmtDate } from '../lib/api';
 
-function Delta({ cur, prev, invert }: { cur: number; prev: number; invert?: boolean }) {
+function Delta({ cur, prev, invert, what = 'sales' }: { cur: number; prev: number; invert?: boolean; what?: string }) {
   if (!prev && !cur) return <span className="d">No change</span>;
-  if (!prev) return <span className="d">No sales in previous period</span>;
+  if (!prev) return <span className="d">No {what} in previous period</span>;
   const pct = ((cur - prev) / Math.abs(prev)) * 100;
   const good = invert ? pct < 0 : pct > 0;
   return <span className={`d delta ${pct === 0 ? '' : good ? 'up' : 'down'}`}>{pct > 0 ? '▲' : pct < 0 ? '▼' : ''} {Math.abs(pct).toFixed(1)}% vs previous period</span>;
@@ -66,17 +66,17 @@ export function Overview() {
         <div className="kpi"><span className="k">Cash collections</span><span className="v" data-testid="kpi-cash">{formatINR(c.cash)}</span><span className="d">Received {formatINR(c.cashReceived)} · change {formatINR(c.changeReturned)}</span></div>
         <div className="kpi"><span className="k">UPI collections</span><span className="v">{formatINR(c.upi)}</span><Delta cur={c.upi} prev={p.upi} /></div>
         <div className="kpi"><span className="k">Card collections</span><span className="v">{formatINR(c.card)}</span><Delta cur={c.card} prev={p.card} /></div>
-        <div className="kpi"><span className="k">Total expenses</span><span className="v">{formatINR(c.expenses)}</span><Delta cur={c.expenses} prev={p.expenses} invert /></div>
+        <div className="kpi"><span className="k">Total expenses</span><span className="v">{formatINR(c.expenses)}</span><Delta cur={c.expenses} prev={p.expenses} invert what="expenses" /></div>
       </div>
 
       <div className="two">
         <div className="panel">
           <div className="panel-h"><h3>Sales {d.trendUnit === 'hour' ? 'by hour' : d.trendUnit === 'day' ? 'by day' : 'by month'}</h3><span className="small muted right">{fmtDate(range.from)}{range.to !== range.from ? ` – ${fmtDate(range.to)}` : ''}</span></div>
           <div className="chart">
-            {d.trend.length === 0 ? <div className="empty">No sales in this period.</div> : (
+            {d.trend.every((t: any) => !t.total) ? <div className="empty">No sales in this period.</div> : (
               <>
                 <div className="bars">{d.trend.map((t: any) => <div key={t.bucket} className="bar" style={{ height: `${(t.total / maxTrend) * 100}%` }} title={`${t.bucket}: ${formatINR(t.total)} (${t.bills} bills)`} />)}</div>
-                <div className="bar-x">{d.trend.map((t: any) => <span key={t.bucket}>{trendLabel(t.bucket)}</span>)}</div>
+                <div className="bar-x">{d.trend.map((t: any, i: number) => <span key={t.bucket}>{i % Math.ceil(d.trend.length / 16) === 0 ? trendLabel(t.bucket) : ''}</span>)}</div>
               </>
             )}
           </div>
