@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Field, MoneyInput, Modal, errMsg, toast } from '../lib/components';
-import { PaymentFields, SplitDialog, singlePayment, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
+import { PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, usePos } from './context';
 import { LastBill } from './QuickBill';
 import { calcBill, type LineInput } from '../../shared/billing';
@@ -85,16 +85,17 @@ export function Itemized({ lastSale }: { lastSale: any }) {
 
   const total = bill.result?.total ?? null;
 
+  const billBody = () => ({
+    mode: 'itemized',
+    items: lines.map((l) => (l.productId
+      ? { productId: l.productId, qtyMilli: parseQty(l.qtyText), discount: l.discount }
+      : { name: l.name, unitPrice: l.unitPrice, qtyMilli: parseQty(l.qtyText), discount: l.discount, taxRateBp: l.taxRateBp, priceIncludesTax: true })),
+    customer,
+    interstate: gst && interstate,
+  });
+
   const finish = async (payments: PaymentLine[]) => {
-    const sale = await submit({
-      mode: 'itemized',
-      items: lines.map((l) => (l.productId
-        ? { productId: l.productId, qtyMilli: parseQty(l.qtyText), discount: l.discount }
-        : { name: l.name, unitPrice: l.unitPrice, qtyMilli: parseQty(l.qtyText), discount: l.discount, taxRateBp: l.taxRateBp, priceIncludesTax: true })),
-      payments,
-      customer,
-      interstate: gst && interstate,
-    });
+    const sale = await submit({ ...billBody(), payments }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, total, boot.upi.printReceiptAfterQrBill) });
     if (sale) {
       setLines([]);
       setCustomer({ name: '', phone: '', gstin: '' });
@@ -197,7 +198,7 @@ export function Itemized({ lastSale }: { lastSale: any }) {
           {r && r.roundOff !== 0 && <div><span className="muted">Round off</span><span className="num">{r.roundOff > 0 ? '+' : ''}{formatINR(r.roundOff)}</span></div>}
           <div className="grand"><span>Total</span><span className="num" data-testid="itemized-total">{r ? formatINR(r.total) : '—'}</span></div>
         </div>
-        <PaymentFields total={total} s={pay} paidRef={paidRef} onEnter={complete} onSplit={() => total && setSplit(true)} />
+        <PaymentFields total={total} s={pay} paidRef={paidRef} onEnter={complete} onSplit={() => total && setSplit(true)} billBody={() => (bill.error || !total ? null : billBody())} />
         <button className="btn primary complete" disabled={busy || !total} onClick={complete}>{busy ? 'Saving…' : 'Complete sale'}</button>
       </div>
       {custom && <CustomItem onClose={() => setCustom(false)} onAdd={(name, price) => {

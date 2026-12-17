@@ -13,6 +13,7 @@ export interface Bootstrap {
   shop: { name: string; address: string; phone: string; gstin: string; gstRegistered: boolean };
   billing: { roundToRupee: boolean; quickTaxRateBp: number; maxCashierDiscountPct: number };
   paymentMethods: PaymentMethod[];
+  upi: { upiId: string; payeeName: string; qrOnScreen: boolean; qrOnBill: boolean; printReceiptAfterQrBill: boolean };
   drawer: { open: boolean; openedAt?: string; openedBy?: string };
   shift: any;
   idleMinutes: number;
@@ -25,7 +26,7 @@ export interface PosCtx {
   reload: () => Promise<void>;
   can: (perm: string) => boolean;
   isAdmin: boolean;
-  onSaleDone: (sale: any) => void;
+  onSaleDone: (sale: any, opts?: { skipAutoPrint?: boolean }) => void;
 }
 
 export const PosContext = createContext<PosCtx>(null as any);
@@ -58,6 +59,30 @@ export async function printSale(saleId: number, opts: { duplicate?: boolean; adm
     await (opts.admin ? adminApiRef.current! : posApi).post(`${base}/prints/${job.printId}/result`, { status: 'failed', error: msg }).catch(() => {});
     toast(`Bill saved, but printing failed: ${msg}`, 'error', { label: 'Retry print', run: () => void printSale(saleId, opts) });
     return false;
+  }
+}
+
+/**
+ * Prints the bill with a UPI QR code before the customer pays. The server prices the bill with the
+ * same rules as the sale; nothing is saved as a sale. Returns the total printed, or null on failure.
+ */
+export async function printUpiBill(body: Record<string, unknown>): Promise<number | null> {
+  const p = defaultPrinter();
+  if (!p) { toast('No printer is set up on this computer. Open Printer to add one.', 'error'); return null; }
+  let receipt: ReceiptData;
+  try {
+    receipt = (await posApi.post('/api/pos/upi-bill', body)).receipt;
+  } catch (e) {
+    toast(errMsg(e), 'error');
+    return null;
+  }
+  try {
+    await printReceipt(p, receipt);
+    toast('Bill with UPI QR printed. Press Complete once the payment has arrived.', 'ok');
+    return receipt.total;
+  } catch (e) {
+    toast(`Printing failed: ${errMsg(e)}`, 'error');
+    return null;
   }
 }
 

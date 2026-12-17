@@ -9,11 +9,12 @@ import { deviceMiddleware, getDevice, getUser, requireOwner, requirePerm, sessio
 import { audit, hashSecret, randomDigits, randomToken, sha256, verifyChains, verifySecret } from './security';
 import {
   addCashMovement, cashBreakdown, closeCashSession, createSale, decideRefund, moveStock, openCashSession, openSessionFor,
-  receiptData, refundableAmount, requestRefund, saleDetail, validGstin, type Actor,
+  receiptData, refundableAmount, requestRefund, saleDetail, upiBill, validGstin, type Actor,
 } from './services';
 import { buildReport, dashboard, parseRange, REPORT_TYPES } from './reports';
 import { toCsv, toPdf, toPrintableHtml, toXlsx } from './exporters';
 import type { BackupManager } from './backup';
+import { DEFAULT_UPI, validUpiId, type UpiSettings } from '../shared/upi';
 import { CASHIER_PERMISSIONS, DEFAULT_CASHIER_PERMISSIONS, hasPermission, isAdminRole, type Role } from '../shared/permissions';
 import { parseRupees } from '../shared/money';
 
@@ -314,6 +315,11 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       shop: { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstRegistered ? shop.gstin : '', gstRegistered: shop.gstRegistered },
       billing: { roundToRupee: billing.roundToRupee, quickTaxRateBp: shop.gstRegistered ? billing.quickTaxRateBp : 0, maxCashierDiscountPct: billing.maxCashierDiscountPct },
       paymentMethods: d.all('SELECT code, name, kind FROM payment_methods WHERE active = 1 ORDER BY sort, id'),
+      upi: (() => {
+        const v = d.getSetting<UpiSettings>('upi', DEFAULT_UPI);
+        const on = validUpiId(v.upiId);
+        return { upiId: on ? v.upiId : '', payeeName: v.payeeName || shop.name, qrOnScreen: on && v.qrOnScreen, qrOnBill: on && v.qrOnBill, printReceiptAfterQrBill: v.printReceiptAfterQrBill };
+      })(),
       drawer: session ? { open: true, openedAt: session.opened_at, openedBy: opener?.full_name ?? '' } : { open: false },
       shift: d.get('SELECT * FROM shifts WHERE user_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1', u.id) ?? null,
       idleMinutes: sec.posIdleMinutes,
@@ -348,6 +354,11 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const d = db();
     const { sale, duplicate } = createSale(d, actor(req), req.body ?? {});
     return { duplicate, sale: saleDetail(d, sale.id), receipt: receiptData(d, sale.id, false) };
+  });
+
+  router.post('/api/pos/upi-bill', device, pos, (req) => {
+    const b = req.body ?? {};
+    return { receipt: upiBill(db(), actor(req), { mode: b.mode, amount: b.amount, items: b.items, customer: b.customer, interstate: b.interstate }) };
   });
 
   router.get('/api/pos/sales/mine', device, pos, (req) => {
@@ -997,6 +1008,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       receipt: d.getSetting('receipt', DEFAULT_RECEIPT),
       security: d.getSetting('security', DEFAULT_SECURITY),
       backup: d.getSetting('backup', DEFAULT_BACKUP),
+      upi: { ...DEFAULT_UPI, ...d.getSetting<UpiSettings>('upi', DEFAULT_UPI) },
     };
   });
 
@@ -1026,6 +1038,16 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       value = s;
     } else if (key === 'receipt') {
       const s: ReceiptSettings = { header: str(b.header, 'Header', { optional: true, max: 200 }), footer: str(b.footer, 'Footer', { optional: true, max: 300 }) };
+      value = s;
+    } else if (key === 'upi') {
+      // The UPI ID decides whose bank account customers pay into, so only the owner may change it.
+      requireOwner(req);
+      const upiId = str(b.upiId, 'UPI ID', { optional: true, max: 100 }).trim();
+      if (upiId && !validUpiId(upiId)) throw new ApiError(400, 'Enter a valid UPI ID, for example myshop@okhdfcbank');
+      const s: UpiSettings = {
+        upiId, payeeName: str(b.payeeName, 'Name shown to customers', { optional: true, max: 60 }).trim(),
+        qrOnScreen: bool(b.qrOnScreen), qrOnBill: bool(b.qrOnBill), printReceiptAfterQrBill: bool(b.printReceiptAfterQrBill),
+      };
       value = s;
     } else if (key === 'security') {
       requireOwner(req);

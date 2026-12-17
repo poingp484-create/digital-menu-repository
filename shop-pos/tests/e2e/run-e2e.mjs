@@ -134,6 +134,44 @@ try {
     check('API: expected cash 1105000 paise', d?.cash?.expected === 1105000, String(d?.cash?.expected));
   }
 
+  // ---- 9. UPI QR: owner sets the UPI ID in Settings; the billing screen shows a QR for the exact amount
+  await admin.getByRole('button', { name: 'Settings', exact: true }).click();
+  await admin.getByRole('button', { name: 'UPI QR', exact: true }).click();
+  await admin.getByLabel('Shop UPI ID').fill('srilakshmi@okhdfcbank');
+  await admin.getByLabel('Name shown to customers').fill('Sri Lakshmi Stores');
+  const saved = admin.waitForResponse((r) => r.url().endsWith('/api/admin/settings/upi') && r.request().method() === 'PUT');
+  await admin.getByRole('button', { name: 'Save', exact: true }).click();
+  check('Owner saves the shop UPI ID in Settings → UPI QR', (await saved).status() === 200);
+  await admin.screenshot({ path: path.join(shotDir, '04-settings-upi.png') });
+
+  await pos.reload();
+  await pos.getByLabel('Bill amount').waitFor();
+  await pos.getByLabel('Bill amount').fill('420');
+  await pos.getByRole('button', { name: /^UPI/ }).click();
+  const panel = pos.getByTestId('upi-panel');
+  await panel.waitFor();
+  const pixels = await pos.evaluate(async () => {
+    const svg = document.querySelector('.upi-qr svg');
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.outerHTML);
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = 300; c.height = 300;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(img, 0, 0, 300, 300);
+    return Array.from(g.getImageData(0, 0, 300, 300).data);
+  });
+  const jsQR = require('jsqr');
+  const decoded = jsQR(Uint8ClampedArray.from(pixels), 300, 300)?.data;
+  const wantUrl = 'upi://pay?pa=srilakshmi%40okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=420.00&cu=INR&tn=Sharma%20General%20Store';
+  check('Billing screen shows a UPI QR for exactly ₹420 (decoded from the screen)', decoded === wantUrl, decoded ?? 'not readable');
+  check('"Print bill with UPI QR" button is offered', await pos.getByTestId('print-upi-bill').isVisible());
+  await pos.screenshot({ path: path.join(shotDir, '05-pos-upi-qr.png') });
+  await pos.getByRole('button', { name: /Complete sale/ }).click();
+  await pos.getByTestId('last-bill').getByText('₹420.00').first().waitFor({ timeout: 10000 });
+  check('UPI sale of ₹420 completes after payment is confirmed', true);
+
   check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (e) {

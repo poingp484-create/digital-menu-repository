@@ -4,10 +4,11 @@ import { Confirm, Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../l
 import { PrinterSetup } from '../lib/PrinterSetup';
 import { downloadFile, fmtDateTime } from '../lib/api';
 import { buildReceiptLines, receiptToText, type ReceiptData } from '../../shared/receipt';
+import { qrSvg, upiPayUrl, validUpiId } from '../../shared/upi';
 import { formatRate } from '../../shared/money';
 
 const TABS: [string, string][] = [
-  ['shop', 'Shop & GST'], ['billing', 'Billing'], ['receipt', 'Receipt'], ['printer', 'Printer (this computer)'], ['payments', 'Payment methods'],
+  ['shop', 'Shop & GST'], ['billing', 'Billing'], ['receipt', 'Receipt'], ['printer', 'Printer (this computer)'], ['payments', 'Payment methods'], ['upi', 'UPI QR'],
   ['devices', 'Counters & devices'], ['backups', 'Backups'], ['security', 'Security'], ['network', 'Network & about'],
 ];
 
@@ -23,6 +24,7 @@ export function SettingsPage({ initialTab }: { initialTab?: string }) {
       {s.data && tab === 'receipt' && <ReceiptTab v={s.data.receipt} shop={s.data.shop} reload={s.reload} />}
       {tab === 'printer' && <div style={{ maxWidth: 820 }}><PrinterSetup /></div>}
       {tab === 'payments' && <PaymentsTab />}
+      {s.data && tab === 'upi' && <UpiTab v={s.data.upi} shopName={s.data.shop.name} reload={s.reload} />}
       {tab === 'devices' && <DevicesTab />}
       {s.data && tab === 'backups' && <BackupsTab v={s.data.backup} reload={s.reload} />}
       {s.data && tab === 'security' && <SecurityTab v={s.data.security} reload={s.reload} />}
@@ -98,6 +100,39 @@ function ReceiptTab({ v, shop, reload }: { v: any; shop: any; reload: () => void
       <div className="panel">
         <div className="panel-h"><h3>Preview</h3><div className="seg right">{[58, 80].map((w) => <button key={w} className={width === w ? 'on' : ''} onClick={() => setWidth(w as 58 | 80)}>{w} mm</button>)}</div></div>
         <pre className="panel-b mono" style={{ margin: 0, fontSize: 12, lineHeight: 1.35, background: '#fcfcfa', overflow: 'auto' }}>{preview}</pre>
+      </div>
+    </div>
+  );
+}
+
+function UpiTab({ v, shopName, reload }: { v: any; shopName: string; reload: () => void }) {
+  const { user } = useAdmin();
+  const [f, setF] = useState(v);
+  const owner = user.role === 'owner';
+  const ok = validUpiId(f.upiId);
+  const sample = ok ? upiPayUrl({ upiId: f.upiId, payeeName: f.payeeName || shopName, amount: 100, note: shopName }) : null;
+  return (
+    <div className="two" style={{ maxWidth: 1100 }}>
+      <div className="panel panel-b col" style={{ gap: 14 }}>
+        <p className="small muted">Customers scan a QR code that already contains the bill amount. It works with Google Pay, PhonePe, Paytm, BHIM and bank apps. Find your UPI ID in your UPI app under your profile (for example <span className="mono">myshop@okhdfcbank</span>).</p>
+        {!owner && <div className="alert info">Only the owner can change the UPI ID, because it decides which bank account customers pay into.</div>}
+        <Field label="Shop UPI ID"><input className="input mono" value={f.upiId} disabled={!owner} placeholder="myshop@okhdfcbank" onChange={(e) => setF({ ...f, upiId: e.target.value.trim() })} /></Field>
+        <Field label="Name shown to customers" hint={`Leave empty to use "${shopName}". Use the name on the bank account if your UPI app shows a warning.`}><input className="input" value={f.payeeName} disabled={!owner} onChange={(e) => setF({ ...f, payeeName: e.target.value })} /></Field>
+        <label className="check"><input type="checkbox" checked={f.qrOnScreen} disabled={!owner} onChange={(e) => setF({ ...f, qrOnScreen: e.target.checked })} /> Show the QR code on the billing screen when UPI is selected</label>
+        <label className="check"><input type="checkbox" checked={f.qrOnBill} disabled={!owner} onChange={(e) => setF({ ...f, qrOnBill: e.target.checked })} /> Allow "Print bill with UPI QR" before the customer pays</label>
+        <label className="check"><input type="checkbox" checked={f.printReceiptAfterQrBill} disabled={!owner} onChange={(e) => setF({ ...f, printReceiptAfterQrBill: e.target.checked })} /> After payment, also print the paid receipt (turn on if customers need the bill number on paper, e.g. for a GST tax invoice)</label>
+        <div className="alert warn">ShopPOS cannot see whether a UPI payment arrived; that needs a paid bank service. Cashiers must check the shop's UPI app or soundbox before pressing Complete.</div>
+        {owner && <div><button className="btn primary" disabled={!!f.upiId && !ok} onClick={() => saveSection('upi', f, reload)}>Save</button></div>}
+        {f.upiId && !ok && <span className="small" style={{ color: 'var(--red)' }}>This does not look like a UPI ID. It should look like name@bank.</span>}
+      </div>
+      <div className="panel">
+        <div className="panel-h"><h3>Test with ₹1</h3></div>
+        <div className="panel-b col" style={{ gap: 10, alignItems: 'center' }}>
+          {sample ? <>
+            <div dangerouslySetInnerHTML={{ __html: qrSvg(sample, 220) }} />
+            <p className="small muted" style={{ textAlign: 'center' }}>Before saving, scan this with your own phone. Your UPI app should show <b>₹1.00</b> to <b>{f.payeeName || shopName}</b>. You don't have to complete the payment.</p>
+          </> : <p className="small muted">Enter the UPI ID to see a test QR code.</p>}
+        </div>
       </div>
     </div>
   );

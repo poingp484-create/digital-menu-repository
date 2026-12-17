@@ -14,7 +14,7 @@ npm run test:electron  # real desktop apps (on Linux: xvfb-run -a npm run test:e
 ```
 The GitHub Actions workflow **ShopPOS Windows build** runs all of these on Windows (windows‑latest) and then builds the installers.
 
-## 1. Unit and API tests — 97 tests (`tests/unit`, `tests/api`)
+## 1. Unit and API tests — 119 tests (`tests/unit`, `tests/api`)
 Each API test starts a real server on a free port with an empty database in a temporary folder and talks to it over HTTP.
 
 | Area | What is proved |
@@ -31,10 +31,12 @@ Each API test starts a real server on a free port with an empty database in a te
 | Devices | Unpaired computers refused; one‑time pairing code; a remote terminal bills and the sale appears on the server. |
 | Data | Data survives server restart; automatic startup backup; backup → more sales → restore → undo restore; non‑database file refused; only owner can restore; path traversal refused. |
 | Reports | All 12 report types as JSON, CSV, Excel and PDF; Excel archives verified part‑by‑part (CRC‑32); CSV formula injection neutralised; grouping by week/month/year. |
-| Receipts | Every line fits 58 mm/80 mm; DUPLICATE marker; ESC/POS bytes start with init, are ASCII only, end with cut; drawer kick; HTML for driver printers. |
+| Receipts | Every line fits 58 mm/80 mm; the TOTAL line is never cut short at any amount; DUPLICATE marker; ESC/POS bytes start with init, are ASCII only, end with cut; drawer kick; HTML for driver printers. |
+| UPI QR | Standard `upi://pay` link with the exact amount; invalid UPI IDs refused. The QR **image sent to the printer** (ESC/POS raster, 58 mm and 80 mm) is rebuilt from the bytes and **decoded with a QR reader (jsQR)** back to the exact link. Bill before payment: says PAYMENT DUE, no bill number, no "paid" lines, fits the paper. Server: QR bill refused until the UPI ID is set; only the owner can set it (administrator and cashier refused); QR bill saves **no** sale and is audit‑logged; its total equals the sale recorded afterwards; same discount rules as a sale; can be switched off. |
 
 Results:
-- Linux (Node 22): **97 passed, 0 failed**.
+- Linux (Node 22): **119 passed, 0 failed** (after adding UPI QR).
+- Earlier, before UPI QR, Linux **97 passed**.
 - **Windows** (GitHub Actions `windows-latest`, run 49523593038): **97 passed, 0 failed**. (The very first Windows run
   failed 12 export tests only because they used the Linux `unzip` tool; they now verify Excel files with a built‑in checker.)
 
@@ -43,8 +45,10 @@ Extra manual check: exported `.xlsx` files were opened with *openpyxl* and `.pdf
 ## 2. Browser end‑to‑end test — `tests/e2e/run-e2e.mjs` (Chromium)
 Drives the real screens like a person: first‑time setup → recovery key → billing login with the PIN keypad → open drawer
 ₹10,000 → quick bill ₹1,550, customer paid ₹1,600 → **change ₹50 shown** → payout ₹500 → owner dashboard shows
-**expected closing cash ₹11,050**, sales ₹1,550 and expense ₹500 → API cross‑check → no browser console errors.
-Result: all 13 checks passed on Linux and on Windows. Screenshots are saved to `test-results/e2e/`.
+**expected closing cash ₹11,050**, sales ₹1,550 and expense ₹500 → API cross‑check → owner sets the UPI ID in
+Settings → UPI QR → billing screen shows a UPI QR for ₹420, **read back from the screen with a QR decoder** → UPI sale
+completes → no browser console errors.
+Result: all 17 checks passed on Linux. Screenshots are saved to `test-results/e2e/`.
 
 ## 3. Desktop app smoke test — `tests/e2e/electron-smoke.mjs` (Electron)
 Starts the real **ShopPOS Server** and **ShopPOS Terminal** apps:
@@ -59,6 +63,7 @@ and answered `/api/health`. The same Windows run built both NSIS installers (`Sh
 `ShopPOS-Terminal-Setup-1.0.0.exe`); they were **built** there but have not yet been installed and clicked through by a person.
 
 ## 4. What was not tested
-See [HARDWARE-TEST-CHECKLIST.md](HARDWARE-TEST-CHECKLIST.md): physical Bluetooth/USB/driver printers, cash drawer,
+See [HARDWARE-TEST-CHECKLIST.md](HARDWARE-TEST-CHECKLIST.md): printing and scanning a UPI QR on a real thermal printer
+and paying it with a real UPI app, physical Bluetooth/USB/driver printers, cash drawer,
 barcode scanner, installing the `.exe` on a real Windows PC (installer UI, firewall rule, auto‑start, uninstall), and a
 multi‑computer network in a shop.

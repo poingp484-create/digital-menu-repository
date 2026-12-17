@@ -7,6 +7,7 @@ import { BillingError, calcBill, financialYear, settlePayments, type LineInput, 
 import { hasPermission, isAdminRole } from '../shared/permissions';
 import type { AuthUser, Device } from './auth';
 import type { ReceiptData } from '../shared/receipt';
+import { DEFAULT_UPI, upiPayUrl, validUpiId, type UpiSettings } from '../shared/upi';
 
 export interface Actor {
   user: AuthUser;
@@ -146,28 +147,21 @@ export function validGstin(g: string): boolean {
   return GSTIN_RE.test(g.toUpperCase());
 }
 
-export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; duplicate: boolean } {
-  const key = String(req.idempotencyKey ?? '').trim();
-  if (!/^[\w-]{8,80}$/.test(key)) throw new ApiError(400, 'Missing or invalid transaction key');
-  if (req.mode !== 'quick' && req.mode !== 'itemized') throw new ApiError(400, 'Invalid billing mode');
-  if (!a.device?.registerId) throw new ApiError(400, 'This device is not assigned to a counter. Ask the owner to assign one.');
+type PricedLine = LineInput & { productId: number | null; sku: string; hsn: string; unitCost: number; trackStock: boolean };
 
-  return db.tx(() => {
-    // Duplicate submission (double-click, network retry): return the already-saved bill.
-    const existing = db.get('SELECT * FROM sales WHERE idempotency_key = ?', key);
-    if (existing) {
-      if (existing.user_id !== a.user.id) throw new ApiError(409, 'Transaction key already used');
-      return { sale: existing, duplicate: true };
-    }
-    const session = openSessionFor(db, a.device!.registerId!);
-    if (!session) throw new ApiError(409, 'The cash drawer is not open. Open the drawer before billing.', 'drawer_closed');
-
+/**
+ * Validates the bill's lines and works out totals and GST, without saving anything.
+ * Used for the sale itself and for a bill printed before payment, so both always agree.
+ */
+export function priceSale(db: Db, a: Actor, req: Omit<SaleRequest, 'idempotencyKey' | 'payments'>) {
+  {
+    if (req.mode !== 'quick' && req.mode !== 'itemized') throw new ApiError(400, 'Invalid billing mode');
     const shop = db.getSetting<ShopSettings>('shop', DEFAULT_SHOP);
     const billing = db.getSetting<BillingSettings>('billing', DEFAULT_BILLING);
     const gst = shop.gstRegistered;
     const isAdmin = isAdminRole(a.user.role);
 
-    type Line = LineInput & { productId: number | null; sku: string; hsn: string; unitCost: number; trackStock: boolean };
+    type Line = PricedLine;
     const lines: Line[] = [];
     if (req.mode === 'quick') {
       const amount = Number(req.amount);
@@ -220,7 +214,7 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
     }
 
     const interstate = gst && !!req.interstate;
-    let bill;
+    let bill: ReturnType<typeof calcBill>;
     try {
       // A quick-bill amount is final as typed; rounding applies only to itemised bills.
       bill = calcBill(lines, { interstate, roundToRupee: req.mode === 'itemized' && billing.roundToRupee });
@@ -233,6 +227,26 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
       const pct = (bill.discountTotal * 100) / bill.subtotal;
       if (pct > billing.maxCashierDiscountPct) throw new ApiError(403, `Discount is above the ${billing.maxCashierDiscountPct}% limit. Ask the owner.`);
     }
+    return { shop, billing, gst, lines, bill, interstate };
+  }
+}
+
+export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; duplicate: boolean } {
+  const key = String(req.idempotencyKey ?? '').trim();
+  if (!/^[\w-]{8,80}$/.test(key)) throw new ApiError(400, 'Missing or invalid transaction key');
+  if (req.mode !== 'quick' && req.mode !== 'itemized') throw new ApiError(400, 'Invalid billing mode');
+  if (!a.device?.registerId) throw new ApiError(400, 'This device is not assigned to a counter. Ask the owner to assign one.');
+
+  return db.tx(() => {
+    // Duplicate submission (double-click, network retry): return the already-saved bill.
+    const existing = db.get('SELECT * FROM sales WHERE idempotency_key = ?', key);
+    if (existing) {
+      if (existing.user_id !== a.user.id) throw new ApiError(409, 'Transaction key already used');
+      return { sale: existing, duplicate: true };
+    }
+    const session = openSessionFor(db, a.device!.registerId!);
+    if (!session) throw new ApiError(409, 'The cash drawer is not open. Open the drawer before billing.', 'drawer_closed');
+    const { shop, billing, gst, lines, bill, interstate } = priceSale(db, a, req);
 
     // Payments.
     if (!Array.isArray(req.payments) || req.payments.length === 0 || req.payments.length > 6) throw new ApiError(400, 'Enter the payment');
@@ -301,6 +315,42 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
     audit(db, { ...auditBase(a), action: 'sale.create', entity: 'sale', entityId: billNo, details: { total: bill.total, received: settled.received, change: settled.change, mode: req.mode, methods: settled.payments.map((p) => p.method) } });
     return { sale: db.get('SELECT * FROM sales WHERE id = ?', saleId)!, duplicate: false };
   });
+}
+
+/**
+ * A bill printed before payment, with a UPI QR code for the exact amount due.
+ * Nothing is saved as a sale: the sale (and its bill number) is recorded only when the cashier
+ * confirms the payment arrived and presses Complete. Every such print is written to the audit log.
+ */
+export function upiBill(db: Db, a: Actor, req: Omit<SaleRequest, 'idempotencyKey' | 'payments'>): ReceiptData {
+  if (!a.device?.registerId) throw new ApiError(400, 'This device is not assigned to a counter. Ask the owner to assign one.');
+  if (!openSessionFor(db, a.device.registerId)) throw new ApiError(409, 'The cash drawer is not open. Open the drawer before billing.', 'drawer_closed');
+  const upi = db.getSetting<UpiSettings>('upi', DEFAULT_UPI);
+  if (!upi.qrOnBill) throw new ApiError(403, 'Printing UPI QR bills is turned off in Settings');
+  if (!validUpiId(upi.upiId)) throw new ApiError(400, 'The shop UPI ID is not set. The owner can add it in Settings → UPI QR.');
+  const { shop, gst, bill, lines } = priceSale(db, a, req);
+  const rc = db.getSetting<ReceiptSettings>('receipt', DEFAULT_RECEIPT);
+  const reg = db.get('SELECT name FROM registers WHERE id = ?', a.device.registerId);
+  const customer = req.customer ?? {};
+  const url = upiPayUrl({ upiId: upi.upiId, payeeName: upi.payeeName || shop.name, amount: bill.total, note: shop.name });
+  audit(db, { ...auditBase(a), action: 'bill.upi_qr_printed', entity: 'bill', details: { total: bill.total, mode: req.mode } });
+  return {
+    shop: { name: shop.name, address: shop.address, phone: shop.phone, gstin: gst ? shop.gstin : '', header: rc.header, footer: rc.footer },
+    invoiceType: gst && shop.gstin ? 'tax_invoice' : 'receipt',
+    billNo: '',
+    createdAt: nowIso(),
+    employeeCode: a.user.employeeCode,
+    employeeName: a.user.fullName,
+    register: reg?.name ?? '',
+    customer: { name: String(customer.name ?? '').trim().slice(0, 100), phone: String(customer.phone ?? '').trim().slice(0, 20), gstin: String(customer.gstin ?? '').trim().toUpperCase() },
+    mode: req.mode,
+    items: lines.map((l, i) => ({ name: l.name, hsn: l.hsn, qtyMilli: l.qtyMilli, unitPrice: l.unitPrice, discount: l.discount, taxRateBp: l.taxRateBp, total: bill.lines[i].total })),
+    subtotal: bill.subtotal, discountTotal: bill.discountTotal, taxableTotal: bill.taxableTotal,
+    cgst: bill.cgst, sgst: bill.sgst, igst: bill.igst, roundOff: bill.roundOff, total: bill.total,
+    payments: [], amountReceived: 0, change: 0,
+    pending: true,
+    upi: { url, upiId: upi.upiId, payeeName: upi.payeeName || shop.name },
+  };
 }
 
 export function moveStock(db: Db, userId: number, productId: number, type: 'opening' | 'purchase' | 'sale' | 'refund' | 'adjustment', qtyMilli: number, refType: string, refId: number | null, reason: string): number {

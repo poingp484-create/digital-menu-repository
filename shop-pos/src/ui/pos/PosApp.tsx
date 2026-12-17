@@ -204,10 +204,10 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
     try { await connectPrinter(p); toast('Printer connected', 'ok'); } catch (e) { toast(errMsg(e), 'error', { label: 'Printer setup', run: () => setDialog('printer') }); }
   };
 
-  const onSaleDone = useCallback((sale: any) => {
+  const onSaleDone = useCallback((sale: any, opts?: { skipAutoPrint?: boolean }) => {
     setLastSale(sale);
     const p = defaultPrinter();
-    if (p?.autoPrint) void printSale(sale.id, { quietIfNoPrinter: true });
+    if (p?.autoPrint && !opts?.skipAutoPrint) void printSale(sale.id, { quietIfNoPrinter: true });
   }, []);
 
   const lock = () => {

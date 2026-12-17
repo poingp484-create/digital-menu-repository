@@ -3,6 +3,7 @@
 //  - plain text preview
 //  - HTML for printers installed in Windows with a driver
 import { formatAmount, formatQty, formatRate } from './money';
+import { qrMatrix, qrSvg } from './upi';
 
 export type PaperWidth = 58 | 80;
 
@@ -47,6 +48,9 @@ export interface ReceiptData {
   change: number;
   duplicate?: boolean;
   refunded?: number;
+  /** A bill printed before payment, with a UPI QR code for the amount due. Not yet a recorded sale. */
+  pending?: boolean;
+  upi?: { url: string; upiId: string; payeeName: string };
 }
 
 export interface ReceiptLine {
@@ -54,6 +58,7 @@ export interface ReceiptLine {
   align?: 'left' | 'center' | 'right';
   bold?: boolean;
   big?: boolean; // double width + height (halves usable columns)
+  qr?: string; // print this text as a QR code instead of a text line
 }
 
 export function columnsFor(width: PaperWidth): number {
@@ -115,9 +120,10 @@ export function buildReceiptLines(r: ReceiptData, width: PaperWidth): ReceiptLin
   if (r.shop.phone) add(`Ph: ${r.shop.phone}`, { align: 'center' });
   if (r.shop.gstin) add(`GSTIN: ${r.shop.gstin}`, { align: 'center' });
   add(rule);
-  add(r.invoiceType === 'tax_invoice' ? 'TAX INVOICE' : 'RECEIPT', { align: 'center', bold: true });
+  if (r.pending) add('BILL - PAYMENT DUE', { align: 'center', bold: true });
+  else add(r.invoiceType === 'tax_invoice' ? 'TAX INVOICE' : 'RECEIPT', { align: 'center', bold: true });
   if (r.duplicate) add('** DUPLICATE COPY **', { align: 'center', bold: true });
-  add(lr(`Bill: ${r.billNo}`, '', cols).trimEnd());
+  if (r.billNo) add(lr(`Bill: ${r.billNo}`, '', cols).trimEnd());
   add(`Date: ${formatDate(r.createdAt)}`);
   add(lr(`Staff: ${r.employeeCode}`, r.register, cols));
   if (r.customer?.name) add(`Customer: ${r.customer.name}`);
@@ -146,12 +152,29 @@ export function buildReceiptLines(r: ReceiptData, width: PaperWidth): ReceiptLin
     if (r.igst) add(lr('IGST', formatAmount(r.igst), cols));
   }
   if (r.roundOff !== 0) add(lr('Round off', (r.roundOff > 0 ? '+' : '') + formatAmount(r.roundOff), cols));
-  add(lr('TOTAL', 'Rs.' + formatAmount(r.total), Math.floor(cols / 2)), { bold: true, big: true });
+  // Double-size total when it fits in half the columns; otherwise a normal-size bold line (never truncated).
+  const half = Math.floor(cols / 2);
+  const amt = formatAmount(r.total);
+  if (`TOTAL Rs.${amt}`.length <= half) add(lr('TOTAL', 'Rs.' + amt, half), { bold: true, big: true });
+  else if (`TOTAL ${amt}`.length <= half) add(lr('TOTAL', amt, half), { bold: true, big: true });
+  else add(lr('TOTAL', 'Rs.' + amt, cols), { bold: true });
   add(rule);
-  for (const p of r.payments) add(lr(`Paid by ${p.name}`, formatAmount(p.amount), cols));
-  add(lr('Amount received', formatAmount(r.amountReceived), cols));
-  add(lr('Change returned', formatAmount(r.change), cols), { bold: true });
-  if (r.refunded && r.refunded > 0) add(lr('Refunded', '-' + formatAmount(r.refunded), cols), { bold: true });
+  if (r.pending) {
+    add('NOT YET PAID', { align: 'center', bold: true });
+    if (r.upi) {
+      add('Scan with any UPI app to pay', { align: 'center' });
+      out.push({ text: '', qr: r.upi.url });
+      for (const l of wrap(t(`Rs.${formatAmount(r.total)} to ${r.upi.payeeName || r.upi.upiId}`), cols)) add(l, { align: 'center', bold: true });
+      for (const l of wrap(t(`UPI ID: ${r.upi.upiId}`), cols)) add(l, { align: 'center' });
+    }
+    add('Show the payment on your phone', { align: 'center' });
+    add('at the counter.', { align: 'center' });
+  } else {
+    for (const p of r.payments) add(lr(`Paid by ${p.name}`, formatAmount(p.amount), cols));
+    add(lr('Amount received', formatAmount(r.amountReceived), cols));
+    add(lr('Change returned', formatAmount(r.change), cols), { bold: true });
+    if (r.refunded && r.refunded > 0) add(lr('Refunded', '-' + formatAmount(r.refunded), cols), { bold: true });
+  }
   add(rule);
   for (const part of (r.shop.footer || '').split(/\n/)) for (const l of wrap(t(part), cols)) if (l) add(l, { align: 'center' });
   return out;
@@ -161,6 +184,7 @@ export function receiptToText(lines: ReceiptLine[], width: PaperWidth): string {
   const cols = columnsFor(width);
   return lines
     .map((l) => {
+      if (l.qr) { const b = '[ UPI QR CODE ]'; return ' '.repeat(Math.floor((cols - b.length) / 2)) + b; }
       const c = l.big ? Math.floor(cols / 2) : cols;
       const s = l.text.slice(0, c);
       const pad = c - s.length;
@@ -198,6 +222,7 @@ export function encodeEscPos(lines: ReceiptLine[], o: EscPosOptions): Uint8Array
   b.push(ESC, 0x74, 0x00); // code page PC437 (plain ASCII is safe on all printers)
   const cols = columnsFor(o.width);
   for (const l of lines) {
+    if (l.qr) { b.push(ESC, 0x61, 0x00, ...qrRaster(l.qr, o.width)); continue; }
     b.push(ESC, 0x61, l.align === 'center' ? 1 : l.align === 'right' ? 2 : 0);
     b.push(ESC, 0x45, l.bold ? 1 : 0);
     b.push(GS, 0x21, l.big ? 0x11 : 0x00);
@@ -209,6 +234,45 @@ export function encodeEscPos(lines: ReceiptLine[], o: EscPosOptions): Uint8Array
   if (o.openDrawer) b.push(ESC, 0x70, 0x00, 0x19, 0xfa);
   if (o.cut) b.push(GS, 0x56, 0x42, 0x00); // feed and partial cut (ignored by printers without a cutter)
   return Uint8Array.from(b);
+}
+
+/** Printable dots per line used for images: 384 on 58 mm printers, 512 on 80 mm (fits both 512- and 576-dot models). */
+export function rasterWidthDots(width: PaperWidth): number {
+  return width === 58 ? 384 : 512;
+}
+
+/**
+ * Prints a QR code as a raster image (GS v 0). Every ESC/POS thermal printer that can print
+ * pictures supports this, unlike the printer's own QR command, which many cheap 58 mm printers lack.
+ * The image is centred in the bitmap itself and sent in bands of 24 rows to suit small printer buffers.
+ */
+export function qrRaster(text: string, width: PaperWidth): number[] {
+  const m = qrMatrix(text);
+  const n = m.length + 8; // with quiet zone
+  const dots = rasterWidthDots(width);
+  const scale = Math.max(2, Math.min(width === 58 ? 6 : 8, Math.floor((dots * 0.75) / n)));
+  const size = n * scale;
+  const left = Math.floor((dots - size) / 2);
+  const bytesPerRow = dots / 8;
+  const dark = (px: number, py: number) => {
+    const x = Math.floor((px - left) / scale) - 4;
+    const y = Math.floor(py / scale) - 4;
+    return x >= 0 && y >= 0 && y < m.length && x < m.length && m[y][x];
+  };
+  const out: number[] = [];
+  for (let band = 0; band < size; band += 24) {
+    const h = Math.min(24, size - band);
+    out.push(GS, 0x76, 0x30, 0x00, bytesPerRow & 0xff, bytesPerRow >> 8, h & 0xff, h >> 8);
+    for (let y = band; y < band + h; y++) {
+      for (let bx = 0; bx < bytesPerRow; bx++) {
+        let v = 0;
+        for (let bit = 0; bit < 8; bit++) if (dark(bx * 8 + bit, y)) v |= 0x80 >> bit;
+        out.push(v);
+      }
+    }
+  }
+  out.push(LF);
+  return out;
 }
 
 export function testPageLines(width: PaperWidth, printerName: string): ReceiptLine[] {
@@ -226,6 +290,12 @@ export function testPageLines(width: PaperWidth, printerName: string): ReceiptLi
     { text: 'If every line above fits', align: 'center' },
     { text: 'the width is correct.', align: 'center' },
     { text: '-'.repeat(cols) },
+    { text: 'QR code test (UPI bills):', align: 'center' },
+    { text: '', qr: 'ShopPOS printer test - QR code OK' },
+    { text: 'Scan it with a phone camera.', align: 'center' },
+    { text: 'If it reads "QR code OK",', align: 'center' },
+    { text: 'UPI QR bills will work.', align: 'center' },
+    { text: '-'.repeat(cols) },
     { text: new Date().toLocaleString('en-IN').slice(0, cols), align: 'center' },
   ];
 }
@@ -239,6 +309,7 @@ export function receiptToHtml(lines: ReceiptLine[], width: PaperWidth): string {
   const mm = width === 58 ? 48 : 72; // printable width
   const body = lines
     .map((l) => {
+      if (l.qr) return `<div class="qr">${qrSvg(l.qr)}</div>`;
       const style = [`text-align:${l.align ?? 'left'}`, l.bold ? 'font-weight:700' : '', l.big ? 'font-size:1.6em' : ''].filter(Boolean).join(';');
       return `<div style="${style}">${escapeHtml(l.text).replace(/ /g, '&nbsp;') || '&nbsp;'}</div>`;
     })
@@ -246,7 +317,9 @@ export function receiptToHtml(lines: ReceiptLine[], width: PaperWidth): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @page { size: ${width}mm auto; margin: 0; }
 html,body{margin:0;padding:0;}
-body{width:${mm}mm;padding:2mm ${(width - mm) / 2}mm;font-family:'Courier New',monospace;font-size:${width === 58 ? 8.4 : 8.6}pt;line-height:1.25;color:#000;}
+body{width:${mm}mm;padding:2mm ${(width - mm) / 2}mm;font-family:'Courier New',Courier,monospace;font-size:${((mm / (columnsFor(width) * 0.6)) * 72 / 25.4 * 0.98).toFixed(2)}pt;line-height:1.25;color:#000;}
 div{white-space:pre;overflow:hidden;}
+.qr{text-align:center;padding:1mm 0;}
+.qr svg{width:${width === 58 ? 36 : 46}mm;height:${width === 58 ? 36 : 46}mm;}
 </style></head><body>${body}</body></html>`;
 }

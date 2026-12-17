@@ -73,6 +73,12 @@ log that cannot be edited. Bills and the audit log are linked by a tamper‑evid
 - **Receipt** – header/footer text and options, with preview.
 - **Printer (this computer)** – printers are set up per computer; see the printer guide.
 - **Payment methods** – add/enable/disable methods (cash, UPI, card and others).
+- **UPI QR** (owner only) – the shop's UPI ID and the name customers see. With it, the billing screen shows a QR code for
+  the exact amount when UPI is chosen, and cashiers can **Print bill with UPI QR** before the customer pays. A ₹1 test QR
+  is shown so you can check the ID with your own phone before saving. Only the owner can change the UPI ID, because it
+  decides which account customers pay into; every change is in the audit log, and so is every QR bill printed
+  (*bill.upi_qr_printed*). ShopPOS does not check with the bank whether money arrived: cashiers must confirm on the
+  shop's UPI app or soundbox before pressing Complete.
 - **Counters & devices** – counters (registers), *Connect a new computer* (pairing code), rename or remove devices.
 - **Backups** – see [Backup and recovery](BACKUP-AND-RECOVERY.md).
 - **Security** – screen lock and sign‑out times, maximum session length, discrepancy alert limit (owner only), change your

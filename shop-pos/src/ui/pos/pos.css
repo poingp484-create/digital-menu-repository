@@ -62,3 +62,8 @@
 .blocker .panel { width: 460px; }
 .denoms { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
 .denom { display: grid; grid-template-columns: 70px 1fr 90px; gap: 8px; align-items: center; }
+
+/* UPI QR */
+.upi-panel { display: flex; gap: 16px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
+.upi-qr { padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; cursor: zoom-in; line-height: 0; flex: none; }
+.upi-qr svg { display: block; border-radius: 8px; }

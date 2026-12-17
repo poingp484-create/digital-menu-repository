@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { posApi, usePos, type PaymentMethod } from './context';
+import { posApi, printUpiBill, usePos, type PaymentMethod } from './context';
+import { qrSvg, upiPayUrl } from '../../shared/upi';
 import { MoneyInput, Modal, errMsg, toast } from '../lib/components';
 import { uuid } from '../lib/api';
 import { formatINR } from '../../shared/money';
@@ -21,9 +22,11 @@ export function usePaymentState() {
   const [method, setMethod] = useState<string>(boot.paymentMethods[0]?.code ?? 'cash');
   const [paid, setPaid] = useState<number | null>(null);
   const [reference, setReference] = useState('');
+  // Total of the bill last printed with a UPI QR code (so the paid receipt need not be printed again).
+  const [qrBillTotal, setQrBillTotal] = useState<number | null>(null);
   const m = boot.paymentMethods.find((x) => x.code === method) ?? boot.paymentMethods[0];
-  const reset = () => { setPaid(null); setReference(''); setMethod(boot.paymentMethods[0]?.code ?? 'cash'); };
-  return { method, setMethod, paid, setPaid, reference, setReference, kind: m?.kind ?? 'cash', methodObj: m, reset, methods: boot.paymentMethods };
+  const reset = () => { setPaid(null); setReference(''); setQrBillTotal(null); setMethod(boot.paymentMethods[0]?.code ?? 'cash'); };
+  return { method, setMethod, paid, setPaid, reference, setReference, qrBillTotal, setQrBillTotal, kind: m?.kind ?? 'cash', methodObj: m, reset, methods: boot.paymentMethods };
 }
 
 export type PaymentState = ReturnType<typeof usePaymentState>;
@@ -39,7 +42,12 @@ export function singlePayment(total: number | null, s: PaymentState): { payments
   return { payments: [{ method: s.method, amount: total, reference: s.reference.trim() || undefined }] };
 }
 
-export function PaymentFields(props: { total: number | null; s: PaymentState; paidRef: React.RefObject<HTMLInputElement | null>; onEnter: () => void; onSplit: () => void }) {
+/** True when the paid receipt should not auto-print because the customer already has the QR bill for this amount. */
+export function skipReceiptAfterQrBill(s: PaymentState, total: number | null, printReceiptAfterQrBill: boolean): boolean {
+  return s.kind === 'upi' && total !== null && s.qrBillTotal === total && !printReceiptAfterQrBill;
+}
+
+export function PaymentFields(props: { total: number | null; s: PaymentState; paidRef: React.RefObject<HTMLInputElement | null>; onEnter: () => void; onSplit: () => void; billBody?: () => Record<string, unknown> | null }) {
   const { total, s } = props;
   const change = total && s.kind === 'cash' && s.paid !== null ? s.paid - total : null;
   const shortcut = (i: number) => (i < 9 ? `Alt+${i + 1}` : '');
@@ -85,6 +93,7 @@ export function PaymentFields(props: { total: number | null; s: PaymentState; pa
           <input id="ref" className="input" value={s.reference} onChange={(e) => s.setReference(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') props.onEnter(); }} />
         </div>
       )}
+      {s.kind === 'upi' && <UpiPanel total={total} s={s} billBody={props.billBody} />}
       <div className={`change-box ${change === null ? '' : change >= 0 ? 'ok' : 'short'}`}>
         <div className="qlabel">{change !== null && change < 0 ? 'Amount short' : 'Change to return'}</div>
         <div className="v" data-testid="change">{s.kind !== 'cash' ? formatINR(0) : change === null ? (total ? formatINR(0) : '—') : formatINR(Math.abs(change))}</div>
@@ -93,18 +102,70 @@ export function PaymentFields(props: { total: number | null; s: PaymentState; pa
   );
 }
 
+/**
+ * UPI QR for the exact bill amount: shown on screen (turn the screen to the customer) and/or
+ * printed on the bill before payment. The software cannot see whether the money arrived:
+ * the cashier checks the shop's UPI app or soundbox before pressing Complete.
+ */
+function UpiPanel({ total, s, billBody }: { total: number | null; s: PaymentState; billBody?: () => Record<string, unknown> | null }) {
+  const { boot } = usePos();
+  const upi = boot.upi;
+  const [big, setBig] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const url = useMemo(() => (upi?.upiId && total && total > 0 ? upiPayUrl({ upiId: upi.upiId, payeeName: upi.payeeName, amount: total, note: boot.shop.name }) : null), [upi, total, boot.shop.name]);
+  if (!upi?.upiId) {
+    return <p className="small muted">To show a UPI QR code with the bill amount, the owner can add the shop's UPI ID in Dashboard → Settings → UPI QR.</p>;
+  }
+  if (!url) return <p className="small muted">Enter the bill to show the UPI QR code.</p>;
+  const print = async () => {
+    const body = billBody?.();
+    if (!body) return;
+    setPrinting(true);
+    const t = await printUpiBill(body);
+    setPrinting(false);
+    if (t !== null) s.setQrBillTotal(t);
+  };
+  return (
+    <div className="upi-panel" data-testid="upi-panel">
+      {upi.qrOnScreen && (
+        <button className="upi-qr" onClick={() => setBig(true)} title="Show larger for the customer" aria-label="UPI QR code, click to enlarge" dangerouslySetInnerHTML={{ __html: qrSvg(url, 168) }} />
+      )}
+      <div className="col" style={{ gap: 6, minWidth: 0 }}>
+        <span className="qlabel">Pay by UPI</span>
+        <span style={{ fontSize: 22, fontWeight: 700 }}>{formatINR(total!)}</span>
+        <span className="small muted ellipsis">to {upi.payeeName} · {upi.upiId}</span>
+        {upi.qrOnBill && billBody && (
+          <button className="btn" disabled={printing} onClick={print} data-testid="print-upi-bill">{printing ? 'Printing…' : 'Print bill with UPI QR'}</button>
+        )}
+        {s.qrBillTotal !== null && s.qrBillTotal === total && <span className="badge green" style={{ alignSelf: 'flex-start' }}>QR bill printed</span>}
+        {s.qrBillTotal !== null && s.qrBillTotal !== total && <span className="badge amber" style={{ alignSelf: 'flex-start' }}>Bill changed after printing: print again</span>}
+        <span className="small faint">Check the payment arrived on the shop's UPI app or soundbox, then press Complete.</span>
+      </div>
+      {big && (
+        <Modal title="Scan to pay" size="narrow" onClose={() => setBig(false)} footer={<button className="btn primary" onClick={() => setBig(false)}>Close</button>}>
+          <div style={{ display: 'grid', placeItems: 'center', gap: 10 }}>
+            <div dangerouslySetInnerHTML={{ __html: qrSvg(url, 320) }} />
+            <div style={{ fontSize: 30, fontWeight: 700 }}>{formatINR(total!)}</div>
+            <div className="muted">{upi.payeeName} · {upi.upiId}</div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 /** Submits a sale with a stable idempotency key: retries after a network error can never create a second bill. */
 export function useSubmitSale() {
   const { onSaleDone, reload } = usePos();
   const keyRef = useRef(uuid());
   const [busy, setBusy] = useState(false);
-  const submit = async (body: Record<string, unknown>): Promise<any | null> => {
+  const submit = async (body: Record<string, unknown>, opts?: { skipAutoPrint?: boolean }): Promise<any | null> => {
     if (busy) return null;
     setBusy(true);
     try {
       const r = await posApi.post('/api/pos/sales', { ...body, idempotencyKey: keyRef.current });
       keyRef.current = uuid();
-      onSaleDone(r.sale);
+      onSaleDone(r.sale, opts);
       return r.sale;
     } catch (e: any) {
       if (e.code === 'offline') toast('Not saved: the server could not be reached. Check the network and press Complete again; the bill will not be duplicated.', 'error');

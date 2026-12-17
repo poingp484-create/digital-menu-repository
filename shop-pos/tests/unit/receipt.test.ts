@@ -53,7 +53,8 @@ describe('ESC/POS encoding', () => {
     expect(Array.from(bytes.slice(-4))).toEqual([0x1d, 0x56, 0x42, 0x00]);
     const asText = Buffer.from(bytes).toString('latin1');
     expect(asText).toContain('INV/26-27/00042');
-    expect(asText).toContain('Rs.');
+    expect(asText).toMatch(/TOTAL +1,135\.00/);
+    expect(Buffer.from(encodeEscPos(buildReceiptLines(sample, 80), { width: 80, cut: true })).toString('latin1')).toContain('Rs.1,135.00');
   });
   it('drawer kick when requested', () => {
     const bytes = encodeEscPos(testPageLines(80, 'X'), { width: 80, cut: false, openDrawer: true });
@@ -66,3 +67,18 @@ describe('ESC/POS encoding', () => {
     expect(html).toContain('INV/26-27/00042');
   });
 });
+
+describe('total line is never cut short', () => {
+  for (const width of [58, 80] as const) {
+    for (const total of [5000, 115500, 1155000, 115500000]) {
+      it(`${width} mm, total ${total / 100}`, () => {
+        const lines = buildReceiptLines({ ...sample, total }, width);
+        const line = lines.find((l) => l.text.startsWith('TOTAL'))!;
+        expect(line).toBeTruthy();
+        expect(line.text.length).toBeLessThanOrEqual(line.big ? Math.floor(columnsFor(width) / 2) : columnsFor(width));
+        expect(line.text.replace(/,/g, '')).toContain((total / 100).toFixed(2));
+      });
+    }
+  }
+});
+

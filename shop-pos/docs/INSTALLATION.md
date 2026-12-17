@@ -61,6 +61,8 @@ shows the exact path, and the tray menu has **Open data folder**.
 2. **Settings → Billing**: bill number prefix (default `INV`), rounding, maximum cashier discount.
 3. **Settings → Receipt**: footer text, what to print; see the live preview.
 4. **Settings → Payment methods**: Cash, UPI and Card exist; add others (e.g. "Paytm wallet", "Credit / Udhaar").
+   **Settings → UPI QR**: type your UPI ID (find it in your UPI app under your profile, e.g. `myshop@okhdfcbank`), scan
+   the ₹1 test QR with your phone, then Save. Bills can then show and print a QR code with the exact amount.
 5. **Employees → Add employee**: one account per person, each with their own code and PIN.
 6. **Inventory** (optional): add products if you want itemised bills and stock tracking.
 7. **Settings → Printer (this computer)**: see [Bluetooth printer setup](BLUETOOTH-PRINTER-SETUP.md).

@@ -24,6 +24,22 @@ Example: bill ₹1,550, customer pays ₹1,600 → change **₹50**.
 - For UPI/card you can type the reference / approval number (optional).
 - Clicking twice or a slow network can **not** create a duplicate bill — every bill attempt has a unique key.
 
+## UPI payment with a QR code
+When you choose **UPI** and the owner has set the shop's UPI ID, a QR code for the **exact bill amount** appears on the
+screen. The customer scans it with any UPI app (Google Pay, PhonePe, Paytm, BHIM, bank apps) and the amount is already
+filled in.
+
+- **Show it on screen:** turn the screen to the customer, or click the QR code to show it large.
+- **Print it on the bill:** press **Print bill with UPI QR**. The bill prints with all items and the total, marked
+  **BILL - PAYMENT DUE / NOT YET PAID**, with the QR code at the bottom. Hand it to the customer to scan.
+- **Then:** check that the money has arrived on the shop's UPI app or soundbox, and press **Complete sale**.
+  Only then is the bill saved and given its bill number.
+- ShopPOS **cannot** see UPI payments by itself. Never press Complete before you have seen the payment.
+- If you change the bill after printing, the screen says *Bill changed after printing* — print it again.
+- Normally the paid receipt is not printed again (the customer already has the bill). Use **Print receipt** under
+  *Last bill* if a customer asks for it. The owner can switch on printing it every time.
+- Works on the Quick bill and the Itemised bill screens.
+
 ## Itemised bill — `F3` (if allowed)
 - Search products by name or SKU, or scan a barcode (the scanner types into the search box and presses Enter).
 - Change quantity, remove lines, add a discount if you are allowed (there is a maximum set by the owner).
