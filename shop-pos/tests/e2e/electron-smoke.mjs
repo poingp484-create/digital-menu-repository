@@ -2,6 +2,7 @@
 // Linux: xvfb-run -a node tests/e2e/electron-smoke.mjs   Windows: node tests/e2e/electron-smoke.mjs
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +12,13 @@ const { _electron } = require('playwright');
 const electronPath = require('electron');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shoppos-electron-'));
-const port = 5900 + Math.floor(Math.random() * 90);
+// Ask the operating system for a free port (Windows reserves some ranges, so random ports can be refused).
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once('error', reject);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+});
+const port = await freePort();
 const results = [];
 const check = (name, ok, detail = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
 const shots = path.join(root, 'test-results', 'electron');

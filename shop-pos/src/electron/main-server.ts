@@ -78,7 +78,9 @@ if (!app.requestSingleInstanceLock()) {
       dialog.showErrorBox('ShopPOS Server could not start',
         e?.code === 'EADDRINUSE'
           ? `Port ${port} is already in use. ShopPOS Server may already be running (check the tray), or another program is using this port.`
-          : `${e?.message ?? e}\n\nYour data is safe in: ${dataDir}`);
+          : e?.code === 'EACCES'
+            ? `Windows does not allow ShopPOS to use port ${port}. Choose another port (see the multi-device guide, "Changing the port").\n\nYour data is safe in: ${dataDir}`
+            : `${e?.message ?? e}\n\nYour data is safe in: ${dataDir}`);
       quitting = true;
       app.quit();
       return;

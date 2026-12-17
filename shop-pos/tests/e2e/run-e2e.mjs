@@ -5,6 +5,7 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,13 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shoppos-e2e-'));
 const shotDir = path.join(root, 'test-results', 'e2e');
 fs.mkdirSync(shotDir, { recursive: true });
-const port = 5600 + Math.floor(Math.random() * 300);
+// Ask the operating system for a free port (Windows reserves some ranges, so random ports can be refused).
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once('error', reject);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+});
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 
 const results = [];
