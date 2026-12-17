@@ -231,7 +231,7 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
           {can('pos.itemized') && <button className={`pos-tab ${mode === 'itemized' ? 'on' : ''}`} onClick={() => setMode('itemized')}>Itemised bill<kbd>F3</kbd></button>}
         </div>
         <div className="pos-main">
-          {mode === 'quick' ? <QuickBill lastSale={lastSale} onOpenBill={() => setDialog('bills')} /> : <Itemized />}
+          {mode === 'quick' ? <QuickBill lastSale={lastSale} onOpenBill={() => setDialog('bills')} /> : <Itemized lastSale={lastSale} />}
         </div>
       </>
     );

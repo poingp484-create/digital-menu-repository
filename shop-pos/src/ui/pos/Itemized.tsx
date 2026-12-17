@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Field, MoneyInput, Modal, errMsg, toast } from '../lib/components';
 import { PaymentFields, SplitDialog, singlePayment, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, usePos } from './context';
+import { LastBill } from './QuickBill';
 import { calcBill, type LineInput } from '../../shared/billing';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
 
@@ -19,7 +20,7 @@ interface CartLine {
   stock?: number;
 }
 
-export function Itemized() {
+export function Itemized({ lastSale }: { lastSale: any }) {
   const { boot, can } = usePos();
   const [q, setQ] = useState('');
   const [results, setResults] = useState<any[]>([]);
@@ -140,7 +141,12 @@ export function Itemized() {
           )}
         </div>
         <div className="cart-lines">
-          {lines.length === 0 ? <div className="empty">Search or scan to add items. Barcode scanners work like a keyboard: scan, and the item is added.</div> : (
+          {lines.length === 0 ? (
+            <div className="col" style={{ gap: 16 }}>
+              <div className="empty">Search or scan to add items. Barcode scanners work like a keyboard: scan, and the item is added.</div>
+              {lastSale && <div style={{ maxWidth: 360, margin: '0 auto', width: '100%' }}><LastBill sale={lastSale} /></div>}
+            </div>
+          ) : (
             <table className="t">
               <thead><tr><th>Item</th><th className="num">Price</th><th>Qty</th>{can('pos.discount') && <th className="num">Discount</th>}{gst && <th className="num">GST</th>}<th className="num">Amount</th><th /></tr></thead>
               <tbody>

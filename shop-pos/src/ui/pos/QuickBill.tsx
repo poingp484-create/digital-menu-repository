@@ -44,7 +44,6 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
     return () => window.removeEventListener('keydown', h);
   });
 
-  const lastChange = lastSale?.change_returned ?? 0;
   return (
     <div className="quick">
       <div className="qcard">
@@ -61,17 +60,7 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
         <p className="small faint">Enter moves from bill amount to customer paid, then completes. Esc clears. Alt+1…9 picks a payment method.</p>
       </div>
       <div className="side-list">
-        {lastSale ? (
-          <div className="last-bill" data-testid="last-bill">
-            <span className="small" style={{ color: '#9fb0c9' }}>Last bill · {lastSale.bill_no}</span>
-            <span className="small" style={{ color: '#c7d2e3' }}>Total {formatINR(lastSale.total)} · received {formatINR(lastSale.amount_received)}</span>
-            <span className="small" style={{ color: '#9fb0c9', marginTop: 4 }}>Change returned</span>
-            <span className="big">{formatINR(lastChange)}</span>
-            <div className="row" style={{ marginTop: 6 }}>
-              <button className="btn sm" onClick={() => printSale(lastSale.id)}>Print receipt</button>
-            </div>
-          </div>
-        ) : (
+        {lastSale ? <LastBill sale={lastSale} /> : (
           <div className="panel panel-b muted small">Completed bills appear here with the change to return.</div>
         )}
         <div className="row"><h3>My recent bills</h3><button className="btn ghost sm right" onClick={onOpenBill}>All (F4)</button></div>
@@ -86,6 +75,21 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
         </div>
       </div>
       {split && amount && <SplitDialog total={amount} methods={boot.paymentMethods} onClose={() => setSplit(false)} onConfirm={finish} />}
+    </div>
+  );
+}
+
+/** The bill just completed: number, totals and the change to hand back, with a print button. */
+export function LastBill({ sale }: { sale: any }) {
+  return (
+    <div className="last-bill" data-testid="last-bill">
+      <span className="small" style={{ color: '#9fb0c9' }}>Last bill · {sale.bill_no}</span>
+      <span className="small" style={{ color: '#c7d2e3' }}>Total {formatINR(sale.total)} · received {formatINR(sale.amount_received)}</span>
+      <span className="small" style={{ color: '#9fb0c9', marginTop: 4 }}>Change returned</span>
+      <span className="big">{formatINR(sale.change_returned ?? 0)}</span>
+      <div className="row" style={{ marginTop: 6 }}>
+        <button className="btn sm" onClick={() => printSale(sale.id)}>Print receipt</button>
+      </div>
     </div>
   );
 }
