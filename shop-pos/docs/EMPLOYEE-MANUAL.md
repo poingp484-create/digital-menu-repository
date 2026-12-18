@@ -51,6 +51,7 @@ filled in.
 
 ## Itemised bill — `F3` (if allowed)
 - Search products by name or SKU, or scan a barcode (the scanner types into the search box and presses Enter).
+- A product showing **No price** has no selling price yet and cannot be added. Ask the owner to set it.
 - Change quantity, remove lines, add a discount if you are allowed (there is a maximum set by the owner).
 - Add a customer name/phone/GSTIN if the customer wants a GST invoice. Tick **Inter-state** for IGST.
 - Prices come from the product list; employees cannot change product prices.

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ExportButtons, RangePicker, adminApi, rangeQuery, useRange } from './common';
 import { Confirm, Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
@@ -31,17 +31,22 @@ function Products() {
   const [adjust, setAdjust] = useState<any>(null);
   const [history, setHistory] = useState<any>(null);
   const [importing, setImporting] = useState(false);
-  const rows = (list.data ?? []).filter((p: any) => !lowOnly || (p.track_stock && p.active && p.stock_milli <= p.low_stock_milli));
+  const [filling, setFilling] = useState(false);
+  const [noPriceOnly, setNoPriceOnly] = useState(false);
+  const noPriceCount = showDeleted ? 0 : (list.data ?? []).filter((p: any) => p.selling_price === 0).length;
+  const rows = (list.data ?? []).filter((p: any) => (!lowOnly || (p.track_stock && p.active && p.stock_milli <= p.low_stock_milli)) && (!noPriceOnly || p.selling_price === 0));
   const [range] = useRange('today');
   return (
     <>
       <div className="filters">
         <input className="input" placeholder="Search name, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 280 }} />
         <label className="check"><input type="checkbox" checked={lowOnly} disabled={showDeleted} onChange={(e) => setLowOnly(e.target.checked)} /> Low stock only</label>
-        <label className="check"><input type="checkbox" checked={showDeleted} onChange={(e) => { setShowDeleted(e.target.checked); setLowOnly(false); }} /> Show deleted</label>
+        {noPriceCount > 0 && <label className="check" style={{ color: 'var(--red)' }}><input type="checkbox" checked={noPriceOnly} onChange={(e) => setNoPriceOnly(e.target.checked)} /> No price yet ({noPriceCount})</label>}
+        <label className="check"><input type="checkbox" checked={showDeleted} onChange={(e) => { setShowDeleted(e.target.checked); setLowOnly(false); setNoPriceOnly(false); }} /> Show deleted</label>
         <span className="spacer" />
         <ExportButtons type="inventory" range={range} />
         <button className="btn" onClick={() => setImporting(true)}>Import existing stock…</button>
+        {!showDeleted && (list.data ?? []).length > 0 && <button className={`btn ${noPriceCount ? 'primary' : ''}`} onClick={() => setFilling(true)}>Fill in prices & stock</button>}
         <button className="btn primary" onClick={() => setEdit({})}>Add product</button>
       </div>
       <div className="panel table-wrap">
@@ -56,7 +61,7 @@ function Products() {
                   <td>{p.name}{p.barcode && <div className="small muted mono">{p.barcode}</div>}</td>
                   <td>{p.category}</td>
                   <td className="num">{formatINR(p.purchase_price)}</td>
-                  <td className="num">{formatINR(p.selling_price)}</td>
+                  <td className="num">{p.selling_price > 0 || p.deleted_at ? formatINR(p.selling_price) : <span style={{ color: 'var(--red)', fontWeight: 650 }}>Not set</span>}</td>
                   <td className="small">{p.tax_rate_bp ? `${formatRate(p.tax_rate_bp)} ${p.price_includes_tax ? 'incl.' : 'extra'}` : '—'}</td>
                   <td className="num">{p.track_stock ? <span style={{ color: low ? 'var(--red)' : undefined, fontWeight: low ? 650 : undefined }}>{formatQty(p.stock_milli)} {p.unit}</span> : <span className="faint">not tracked</span>}</td>
                   <td>
@@ -90,6 +95,7 @@ function Products() {
         </div>}
         onConfirm={async () => { await adminApi.post(`/api/admin/products/${del.id}/delete`); toast(`${del.name} deleted`, 'ok'); list.reload(); }} />}
       {importing && <ImportStock onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
+      {filling && <FillPrices products={(list.data ?? []).filter((p: any) => !p.deleted_at)} onClose={() => { setFilling(false); list.reload(); }} />}
       {history && <History p={history} onClose={() => setHistory(null)} />}
     </>
   );
@@ -167,7 +173,7 @@ function ImportStock({ onClose, onDone }: { onClose: () => void; onDone: () => v
     try {
       const r = await adminApi.post('/api/admin/products/import', { ...source(), existing, apply });
       if (apply) {
-        toast(`Imported: ${r.counts.create} new product(s), ${r.counts.add + r.counts.set} stock update(s).`, 'ok');
+        toast(`Imported: ${r.counts.create} new product(s), ${r.counts.add + r.counts.set} stock update(s).${r.noPrice ? ` ${r.noPrice} have no selling price yet: use "Fill in prices & stock".` : ''}`, 'ok');
         onDone();
       } else setCheck(r);
     } catch (e) { toast(errMsg(e), 'error'); }
@@ -195,7 +201,7 @@ function ImportStock({ onClose, onDone }: { onClose: () => void; onDone: () => v
       </button>
     </>}>
       <ol className="small" style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <li>Download the template, or use your own sheet with columns such as <b>Product name</b>, <b>Selling price</b> and <b>Stock</b> (also understood: Item, MRP, Price, Qty, Quantity, GST %, HSN, SKU, Barcode, Category, Unit, Cost).</li>
+        <li>Download the template, or use your own sheet with columns such as <b>Product name</b>, <b>Selling price</b> and <b>Stock</b> (also understood: Item, MRP, Price, Qty, Quantity, GST %, HSN, SKU, Barcode, Category, Unit, Cost). Only the product name is required: a list of names and SKUs without prices also works, and you fill in prices and stock afterwards.</li>
         <li>Choose the file (Excel .xlsx or CSV), <b>or</b> select the rows in Excel (with the heading row), copy, and paste below.</li>
         <li>Press <b>Check</b>. Nothing is saved until you press <b>Import</b>, and only when every row is correct.</li>
       </ol>
@@ -226,6 +232,7 @@ function ImportStock({ onClose, onDone }: { onClose: () => void; onDone: () => v
             {c.set > 0 && <span className="badge amber">{c.set} stock replaced</span>}
             {c.unchanged > 0 && <span className="badge grey">{c.unchanged} unchanged</span>}
             {c.skip > 0 && <span className="badge grey">{c.skip} example rows skipped</span>}
+            {check.noPrice > 0 && <span className="badge amber">{check.noPrice} without a selling price (fill in after importing; they cannot be billed until then)</span>}
             {c.error > 0 && <span className="badge red">{c.error} with problems — fix them in the file and check again</span>}
             {check.ignoredHeadings.length > 0 && <span className="small muted">Columns not used: {check.ignoredHeadings.join(', ')}</span>}
           </div>
@@ -244,6 +251,107 @@ function ImportStock({ onClose, onDone }: { onClose: () => void; onDone: () => v
           </div>
         </>
       )}
+    </Modal>
+  );
+}
+
+/**
+ * One screen to type cost, selling price and stock for many products (for example after importing a product list
+ * without prices). Enter saves the row and moves to the next one.
+ */
+function FillPrices({ products, onClose }: { products: any[]; onClose: () => void }) {
+  const missing = products.filter((p) => p.selling_price === 0).length;
+  const [onlyMissing, setOnlyMissing] = useState(missing > 0);
+  const [q, setQ] = useState('');
+  // The rows shown are fixed when the screen opens (or a filter changes), so a saved row does not jump away.
+  // In SKU order (01, 02, … 10 — numbers compared as numbers), like a printed product list.
+  const base = useMemo(() => products.filter((p) => !onlyMissing || p.selling_price === 0)
+    .sort((a, b) => String(a.sku).localeCompare(String(b.sku), undefined, { numeric: true, sensitivity: 'base' })), [products, onlyMissing]);
+  const shown = base.filter((p) => !q.trim() || p.name.toLowerCase().includes(q.trim().toLowerCase()) || String(p.sku).toLowerCase().includes(q.trim().toLowerCase()));
+  type Edit = { cost: number | null; sell: number | null; stock: string; state: 'idle' | 'saving' | 'saved' | 'error'; msg: string; saved: any };
+  const [edits, setEdits] = useState<Record<number, Edit>>({});
+  const initial = (p: any): Edit => ({
+    cost: p.purchase_price > 0 ? p.purchase_price : null, sell: p.selling_price > 0 ? p.selling_price : null,
+    stock: p.track_stock && p.stock_milli !== 0 ? formatQty(p.stock_milli) : '', state: 'idle', msg: '', saved: p,
+  });
+  const get = (p: any) => edits[p.id] ?? initial(p);
+  const put = (p: any, k: Partial<Edit>) => setEdits((e) => ({ ...e, [p.id]: { ...(e[p.id] ?? initial(p)), ...k } }));
+  const changes = (p: any) => {
+    const e = get(p);
+    const was = e.saved;
+    const body: Record<string, number> = {};
+    if (e.cost !== null && e.cost !== was.purchase_price) body.purchasePrice = e.cost;
+    if (e.sell !== null && e.sell !== was.selling_price) body.sellingPrice = e.sell;
+    if (e.stock.trim()) {
+      const v = parseQty(e.stock.replace(/,/g, ''));
+      if (v === null) return { error: 'Stock is not a valid quantity' };
+      if (v !== was.stock_milli) body.stockMilli = v;
+    }
+    return { body };
+  };
+  const dirty = shown.filter((p) => { const c = changes(p); return 'error' in c || Object.keys(c.body!).length > 0; });
+  const focusNext = (p: any) => {
+    const i = shown.findIndex((x) => x.id === p.id);
+    const next = shown[i + 1];
+    if (next) (document.getElementById(`fill-sell-${next.id}`) as HTMLInputElement | null)?.focus();
+  };
+  const save = async (p: any, move: boolean): Promise<boolean> => {
+    const c = changes(p);
+    if ('error' in c) { put(p, { state: 'error', msg: c.error! }); return false; }
+    if (Object.keys(c.body!).length === 0) { if (move) focusNext(p); return true; }
+    if (c.body!.sellingPrice === 0) { put(p, { state: 'error', msg: 'Selling price must be more than zero' }); return false; }
+    put(p, { state: 'saving', msg: '' });
+    try {
+      const r = await adminApi.post(`/api/admin/products/${p.id}/fill`, c.body);
+      put(p, { state: 'saved', msg: '', saved: { ...get(p).saved, ...r.product } });
+      if (move) focusNext(p);
+      return true;
+    } catch (e) { put(p, { state: 'error', msg: errMsg(e) }); return false; }
+  };
+  const saveAll = async () => {
+    let ok = 0, bad = 0;
+    for (const p of dirty) (await save(p, false)) ? ok++ : bad++;
+    toast(bad ? `${ok} saved, ${bad} with a problem (shown in red)` : `${ok} product(s) saved`, bad ? 'error' : 'ok');
+  };
+  const doneCount = Object.values(edits).filter((e) => e.state === 'saved').length;
+  return (
+    <Modal title="Fill in prices & stock" size="wide" onClose={onClose} footer={<>
+      <span className="small muted" style={{ marginRight: 'auto' }}>{doneCount ? `${doneCount} saved` : 'Type, then press Enter to save a row and go to the next one.'}</span>
+      <button className="btn" onClick={onClose}>Close</button>
+      <button className="btn primary" disabled={dirty.length === 0} onClick={saveAll} data-testid="fill-save-all">Save {dirty.length || ''} changed</button>
+    </>}>
+      <div className="filters" style={{ margin: 0 }}>
+        <input className="input" placeholder="Search name or SKU" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 240 }} />
+        <label className="check"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Only products with no price yet ({missing} when opened)</label>
+      </div>
+      <p className="small muted" style={{ margin: 0 }}>Cost price is optional. Stock is the quantity in the shop now (leave empty to keep it as it is). Every stock change is kept in the product's history.</p>
+      <div className="table-wrap" style={{ maxHeight: '58vh', border: '1px solid var(--line)', borderRadius: 8 }}>
+        <table className="t">
+          <thead><tr><th>SKU</th><th>Product</th><th style={{ width: 120 }}>Cost price</th><th style={{ width: 120 }}>Selling price</th><th style={{ width: 110 }}>Stock</th><th style={{ width: 130 }} /></tr></thead>
+          <tbody>{shown.map((p) => {
+            const e = get(p);
+            const enter = () => { void save(p, true); };
+            return (
+              <tr key={p.id} data-testid={`fill-row-${p.sku}`}>
+                <td className="mono small">{p.sku}</td>
+                <td>{p.name}</td>
+                <td><MoneyInput value={e.cost} onChange={(v) => put(p, { cost: v, state: 'idle' })} onEnter={enter} placeholder="—" ariaLabel={`Cost price of ${p.name}`} /></td>
+                <td><MoneyInput id={`fill-sell-${p.id}`} value={e.sell} onChange={(v) => put(p, { sell: v, state: 'idle' })} onEnter={enter} placeholder="Required" ariaLabel={`Selling price of ${p.name}`} /></td>
+                <td>{p.track_stock
+                  ? <input className="input num" inputMode="decimal" value={e.stock} onChange={(ev) => put(p, { stock: ev.target.value, state: 'idle' })} onKeyDown={(ev) => { if (ev.key === 'Enter') enter(); }} placeholder="0" aria-label={`Stock of ${p.name}`} />
+                  : <span className="faint small">not tracked</span>}</td>
+                <td>
+                  {e.state === 'saved' ? <span className="badge green">Saved</span>
+                    : e.state === 'saving' ? <span className="small muted">Saving…</span>
+                    : <button className="btn sm" onClick={() => save(p, false)}>Save</button>}
+                  {e.state === 'error' && <div className="small" style={{ color: 'var(--red)' }}>{e.msg}</div>}
+                </td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+        {shown.length === 0 && <div className="empty">{onlyMissing ? 'Every product has a selling price.' : 'No products match.'}</div>}
+      </div>
     </Modal>
   );
 }

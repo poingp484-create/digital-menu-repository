@@ -107,11 +107,11 @@ describe('import existing stock', () => {
   });
   it('any problem blocks the whole import; nothing is saved', async () => {
     const before = srv.db.get<{ n: number }>('SELECT COUNT(*) n FROM products')!.n;
-    const text = 'Product name,Selling price,Stock\nGood item,10,5\nNo price item,,5\nGood item,10,1\n';
+    const text = 'Product name,Selling price,Stock\nGood item,10,5\nBad price item,abc,5\nGood item,10,1\n';
     const c = await imp({ text, existing: 'add' });
     expect(c.data.ok).toBe(false);
     expect(c.data.counts.error).toBe(2);
-    expect(c.data.rows[1].message).toMatch(/selling price/);
+    expect(c.data.rows[1].message).toMatch(/Selling price "abc"/);
     expect(c.data.rows[2].message).toMatch(/Same product name as row 2/);
     const a = await imp({ text, existing: 'add', apply: true });
     expect(a.status).toBe(400);

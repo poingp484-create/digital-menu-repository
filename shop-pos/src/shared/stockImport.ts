@@ -77,12 +77,12 @@ export interface StockRow {
   barcode: string;
   category: string;
   unit: string;
-  sellingPrice: number | null; // paise
+  sellingPrice: number | null; // paise; null = not given (a new product is then created without a price)
   purchasePrice: number | null;
   taxRateBp: number | null;
   hsn: string;
   priceIncludesTax: boolean | null;
-  stockMilli: number | null;
+  stockMilli: number | null; // null = not given
   lowStockMilli: number | null;
   errors: string[];
   example: boolean;
@@ -112,7 +112,6 @@ export function readStockSheet(cells: string[][]): ParsedSheet {
   if (headerIdx < 0) return { rows: [], columns: [], ignoredHeadings: [], error: 'No heading row found. The first row should have column names such as "Product name" and "Stock".' };
   const columns = map.filter((f): f is ImportField => !!f);
   if (!columns.includes('name')) return { rows: [], columns, ignoredHeadings: [], error: 'A "Product name" column is needed.' };
-  if (!columns.includes('stock')) return { rows: [], columns, ignoredHeadings: [], error: 'A "Stock" (quantity) column is needed.' };
   const dup = columns.find((c, i) => columns.indexOf(c) !== i);
   if (dup) return { rows: [], columns, ignoredHeadings: [], error: `Two columns mean the same thing (${TEMPLATE_HEADINGS[dup]}). Keep only one.` };
   const ignoredHeadings = cells[headerIdx].filter((h, i) => !map[i] && String(h ?? '').trim()).map(String);
@@ -160,8 +159,8 @@ export function readStockSheet(cells: string[][]): ParsedSheet {
       else if (NO.includes(inc)) priceIncludesTax = false;
       else errors.push(`"Price includes GST" should be Yes or No, not "${get('includesGst')}"`);
     }
+    // Blank stock (or no Stock column): a new product starts with 0; an existing product's stock is left as it is.
     const stockMilli = qty('stock', 'Stock');
-    if (stockMilli === null && !errors.some((e) => e.startsWith('Stock'))) errors.push('Stock is empty (write 0 if there is none)');
     rows.push({
       line: i + 1, name, sku: get('sku').slice(0, 40), barcode: get('barcode').slice(0, 60), category: get('category').slice(0, 60),
       unit: get('unit').slice(0, 10), sellingPrice: money('sellingPrice', 'Selling price'), purchasePrice: money('purchasePrice', 'Purchase price'),

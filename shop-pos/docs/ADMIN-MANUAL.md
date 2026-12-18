@@ -58,11 +58,20 @@ approved item refunds return it.
 1. Download the Excel template, or use your own sheet. Recognised columns: Product name (or Item, Name), Selling price
    (or MRP, Price, Rate), Stock (or Qty, Quantity), and optionally SKU, Barcode, Category, Unit, Cost, GST %, HSN,
    Price includes GST (Yes/No), Low stock alert. Title rows above the headings are fine; other columns are ignored.
+   Only **Product name** is required. A plain product list (SKU + name, no prices yet) imports too: those products
+   are created with **no price** and 0 stock, shown as **Not set**, and billing refuses them until a price is set.
 2. Choose the file (Excel .xlsx or CSV), or select the rows in Excel including the heading row, copy and paste.
 3. Choose what happens to products already in ShopPOS (matched by SKU, then barcode, then exact name):
    **add the quantity** to their stock, or **replace** their stock with the counted quantity. Their prices are not changed.
 4. Press **Check**. Every row shows what will happen, and any problem is explained (missing price, wrong number,
    same product twice…). **Import** is possible only when no row has a problem, and then everything is saved at once.
+
+**Fill in prices & stock** (Inventory) shows one row per product, in SKU order, with boxes for cost price
+(optional), selling price and stock in the shop now. Type, press **Enter** to save that row and jump to the next
+product's selling price, or press **Save … changed** to save every changed row. Tick **Only products with no price
+yet** (on by default when some are missing) to see just those; **No price yet (N)** on the Inventory page filters the
+main list the same way. The first stock entered is recorded as opening stock, later changes as adjustments; price
+and stock changes are in the audit log.
 **Delete** removes a product you no longer sell from Inventory, billing search and barcode scanning, after asking
 (and warning if it still has stock). Past bills, purchases and its stock history are kept unchanged, as they must
 be; its SKU and barcode become free for another product. Tick **Show deleted** to see deleted products and

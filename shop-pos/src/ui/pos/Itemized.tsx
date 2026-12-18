@@ -45,6 +45,12 @@ export function Itemized({ lastSale }: { lastSale: any }) {
   }, [q]);
 
   const add = (p: any) => {
+    if (!(p.selling_price > 0)) {
+      toast(`"${p.name}" has no selling price yet. Ask the owner to set it in Inventory.`, 'error');
+      setQ('');
+      searchRef.current?.focus();
+      return;
+    }
     setLines((ls) => {
       const i = ls.findIndex((l) => l.productId === p.id);
       if (i >= 0) {
@@ -143,7 +149,7 @@ export function Itemized({ lastSale }: { lastSale: any }) {
               {results.map((p, i) => (
                 <div key={p.id} className={`result ${i === sel ? 'on' : ''}`} onMouseDown={(e) => { e.preventDefault(); add(p); }}>
                   <div className="grow"><div style={{ fontWeight: 560 }}>{p.name}</div><div className="small muted">{p.sku}{p.category ? ` · ${p.category}` : ''}{p.stock_milli !== undefined && p.track_stock ? ` · stock ${formatQty(p.stock_milli)} ${p.unit}` : ''}</div></div>
-                  <span className="num">{formatINR(p.selling_price)}</span>
+                  <span className="num">{p.selling_price > 0 ? formatINR(p.selling_price) : <span style={{ color: 'var(--red)' }}>No price</span>}</span>
                 </div>
               ))}
             </div>

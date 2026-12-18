@@ -225,6 +225,38 @@ try {
   await admin.getByRole('cell', { name: 'Sugar 1kg', exact: true }).waitFor({ timeout: 10000 });
   check('Deleted product appears under "Show deleted" and can be restored', true);
 
+  // ---- 13. Import a product list with no prices (names + SKUs only), then fill in prices and stock in the app
+  await admin.getByRole('button', { name: 'Import existing stock…' }).click();
+  const ldlg = admin.getByRole('dialog');
+  await ldlg.getByLabel('…or paste rows copied from Excel').fill('SKU\tProduct name\tCost price\tSelling price\tStock\n01\tPaper plate 10 inch\t\t\t\n02\t7" plain bagasse\t\t\t\n');
+  await ldlg.getByTestId('import-check').click();
+  const lsum = (await ldlg.getByTestId('import-summary').innerText()).replace(/\s+/g, ' ');
+  check('Product list without prices: check says 2 new, 2 without a selling price, no problems', lsum.includes('2 new') && lsum.includes('2 without a selling price') && !lsum.includes('problems'), lsum);
+  await ldlg.getByTestId('import-apply').click();
+  await ldlg.waitFor({ state: 'detached', timeout: 10000 });
+  await admin.getByRole('cell', { name: 'Paper plate 10 inch', exact: true }).waitFor({ timeout: 10000 });
+  const noPriceLabel = admin.getByLabel(/No price yet \(2\)/);
+  check('Inventory shows "No price yet (2)" and "Not set" prices', await noPriceLabel.isVisible() && (await admin.locator('.page table').first().innerText()).includes('Not set'));
+  await admin.getByRole('button', { name: 'Fill in prices & stock' }).click();
+  const fdlg = admin.getByRole('dialog');
+  await fdlg.getByLabel('Cost price of Paper plate 10 inch').fill('45');
+  await fdlg.getByLabel('Selling price of Paper plate 10 inch').fill('60');
+  await fdlg.getByLabel('Stock of Paper plate 10 inch').fill('40');
+  await fdlg.getByLabel('Stock of Paper plate 10 inch').press('Enter');
+  await fdlg.getByTestId('fill-row-01').getByText('Saved').waitFor({ timeout: 10000 });
+  const focused = await admin.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  check('Fill in prices: Enter saves the row and moves to the next product', focused === 'Selling price of 7" plain bagasse', String(focused));
+  await admin.keyboard.type('2.50');
+  await fdlg.getByLabel('Stock of 7" plain bagasse').fill('500');
+  await admin.screenshot({ path: path.join(shotDir, '10-fill-prices.png') });
+  await fdlg.getByTestId('fill-save-all').click();
+  await fdlg.getByTestId('fill-row-02').getByText('Saved').waitFor({ timeout: 10000 });
+  await fdlg.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await fdlg.waitFor({ state: 'detached', timeout: 10000 });
+  await admin.getByText('No price yet').waitFor({ state: 'detached', timeout: 10000 });
+  const ft = await admin.locator('.page table').first().innerText();
+  check('Prices and stock saved: Paper plate ₹45 / ₹60 / 40 pcs, bagasse ₹2.50 / 500 pcs', /Paper plate 10 inch[\s\S]*₹45\.00[\s\S]*₹60\.00[\s\S]*40 pcs/.test(ft) && /7" plain bagasse[\s\S]*₹2\.50[\s\S]*500 pcs/.test(ft) && !ft.includes('Not set'), ft.replace(/\s+/g, ' ').slice(0, 300));
+
   check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (e) {

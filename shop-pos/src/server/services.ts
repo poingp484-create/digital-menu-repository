@@ -192,7 +192,10 @@ export function priceSale(db: Db, a: Actor, req: Omit<SaleRequest, 'idempotencyK
           if (it.unitPrice !== undefined && Number(it.unitPrice) !== p.selling_price) {
             if (!isAdmin) throw new ApiError(403, 'Only the owner or an administrator can change a product price on a bill');
             unitPrice = Number(it.unitPrice);
+            if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) throw new ApiError(400, 'Invalid price');
           }
+          // Price 0 = "price not set yet" (e.g. imported from a product list without prices): never billed for free by mistake.
+          if (unitPrice <= 0) throw new ApiError(400, `"${p.name}" has no selling price yet. The owner can set it in Inventory → Fill in prices & stock.`);
           line = {
             name: p.name, unitPrice, qtyMilli: qty, discount,
             taxRateBp: gst ? p.tax_rate_bp : 0, priceIncludesTax: !!p.price_includes_tax,

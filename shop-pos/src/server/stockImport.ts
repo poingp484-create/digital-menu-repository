@@ -1,5 +1,8 @@
 // Importing the shop's existing stock from a spreadsheet (Excel, CSV, or rows pasted from Excel).
 // Step 1 (check): every row is validated and matched to existing products; nothing is saved.
+// Only the product name is required: products can come in without a selling price or stock (for example a
+// product list made before prices are decided). They are created with price 0 = "price not set", which billing
+// refuses until the owner fills it in (Inventory → Fill in prices & stock).
 // Step 2 (import): only allowed when no row has a problem; everything is saved in one transaction,
 // with a stock movement per product (opening stock / adjustment), so stock history stays complete.
 import { nowIso, type Db, type Row } from './db';
@@ -18,6 +21,8 @@ export interface ImportResultRow {
   currentMilli: number | null;
   newMilli: number | null;
   message: string;
+  /** A new product created without a selling price: it cannot be billed until the price is set. */
+  noPrice?: boolean;
 }
 
 export interface ImportResult {
@@ -25,6 +30,8 @@ export interface ImportResult {
   applied: boolean;
   rows: ImportResultRow[];
   counts: { create: number; add: number; set: number; unchanged: number; skip: number; error: number };
+  /** New products that will have no selling price yet. */
+  noPrice: number;
   ignoredHeadings: string[];
   error?: string;
 }
@@ -34,9 +41,10 @@ const MAX_ROWS = 5000;
 export function importStock(db: Db, user: { id: number }, ip: string, cells: string[][], opts: { existing: ExistingMode; apply: boolean }): ImportResult {
   const sheet = readStockSheet(cells);
   const counts = { create: 0, add: 0, set: 0, unchanged: 0, skip: 0, error: 0 };
-  if (sheet.error) return { ok: false, applied: false, rows: [], counts, ignoredHeadings: sheet.ignoredHeadings, error: sheet.error };
-  if (sheet.rows.length === 0) return { ok: false, applied: false, rows: [], counts, ignoredHeadings: sheet.ignoredHeadings, error: 'There are no product rows under the headings.' };
-  if (sheet.rows.length > MAX_ROWS) return { ok: false, applied: false, rows: [], counts, ignoredHeadings: sheet.ignoredHeadings, error: `At most ${MAX_ROWS} products can be imported at once. Split the file.` };
+  const noPrice = 0;
+  if (sheet.error) return { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, error: sheet.error };
+  if (sheet.rows.length === 0) return { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, error: 'There are no product rows under the headings.' };
+  if (sheet.rows.length > MAX_ROWS) return { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, error: `At most ${MAX_ROWS} products can be imported at once. Split the file.` };
 
   const plan: { r: StockRow; res: ImportResultRow; product: Row | null }[] = [];
   const seen = new Map<number | string, number>(); // product id or new key -> line
@@ -65,14 +73,16 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
       if (!p.track_stock) errs.push('Stock tracking is off for this product (turn it on in Edit first)');
       res.sku = p.sku;
       res.currentMilli = p.stock_milli;
-      if (errs.length === 0 && r.stockMilli !== null) {
+      if (errs.length === 0 && r.stockMilli === null) {
+        res.action = 'unchanged';
+        res.message = 'Already in ShopPOS (no stock given, nothing changed)';
+      } else if (errs.length === 0 && r.stockMilli !== null) {
         const target = opts.existing === 'add' ? p.stock_milli + r.stockMilli : r.stockMilli;
         res.newMilli = target;
         res.action = target === p.stock_milli ? 'unchanged' : opts.existing;
         res.message = res.action === 'unchanged' ? 'Already has this stock' : opts.existing === 'add' ? 'Existing product: stock added (prices not changed)' : 'Existing product: stock replaced with the counted quantity (prices not changed)';
       }
     } else {
-      if (r.sellingPrice === null && !r.errors.some((e) => e.startsWith('Selling price'))) errs.push('New product needs a selling price');
       const nameKey = 'name:' + r.name.toLowerCase();
       if (seen.has(nameKey)) errs.push(`Same product name as row ${seen.get(nameKey)}`);
       else seen.set(nameKey, r.line);
@@ -85,15 +95,20 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
         newBarcodes.add(r.barcode);
       }
       res.currentMilli = null;
-      res.newMilli = r.stockMilli;
-      if (errs.length === 0) { res.action = 'create'; res.message = 'New product'; }
+      res.newMilli = r.stockMilli ?? 0;
+      if (errs.length === 0) {
+        res.action = 'create';
+        const missing = [r.sellingPrice === null ? 'selling price' : '', r.stockMilli === null ? 'stock' : ''].filter(Boolean);
+        res.message = missing.length ? `New product (${missing.join(' and ')} not given yet, fill in later)` : 'New product';
+        if (r.sellingPrice === null) res.noPrice = true;
+      }
     }
     plan[plan.length - 1].product = p ?? null;
     if (errs.length) { res.action = 'error'; res.message = errs.join('; '); }
   }
   for (const { res } of plan) counts[res.action]++;
   const ok = counts.error === 0 && counts.create + counts.add + counts.set + counts.unchanged > 0;
-  const base = { ok, rows: plan.map((x) => x.res), counts, ignoredHeadings: sheet.ignoredHeadings };
+  const base = { ok, rows: plan.map((x) => x.res), counts, noPrice: plan.filter((x) => x.res.noPrice).length, ignoredHeadings: sheet.ignoredHeadings };
   if (!opts.apply) return { ...base, applied: false };
   if (!ok) throw new ApiError(400, counts.error ? `Fix the ${counts.error} row(s) with problems first; nothing was imported.` : 'Nothing to import');
 
@@ -116,7 +131,7 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
         const id = db.run(
           `INSERT INTO products(sku, barcode, name, category_id, supplier_id, hsn, unit, purchase_price, selling_price, tax_rate_bp, price_includes_tax, track_stock, low_stock_milli, active, stock_milli, created_at, updated_at)
            VALUES (?,?,?,?,NULL,?,?,?,?,?,?,1,?,1,0,?,?)`,
-          sku, r.barcode || null, r.name, catId(r.category), r.hsn, r.unit || 'pcs', r.purchasePrice ?? 0, r.sellingPrice!, r.taxRateBp ?? 0,
+          sku, r.barcode || null, r.name, catId(r.category), r.hsn, r.unit || 'pcs', r.purchasePrice ?? 0, r.sellingPrice ?? 0, r.taxRateBp ?? 0,
           r.priceIncludesTax === false ? 0 : 1, r.lowStockMilli ?? 0, now, now,
         ).lastInsertRowid;
         res.sku = sku;
@@ -126,7 +141,7 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
           res.action === 'add' ? 'Stock added (import)' : 'Stock count (import)');
       }
     }
-    audit(db, { userId: user.id, ip, action: 'stock.import', entity: 'product', details: { ...counts, existing: opts.existing }, severity: counts.set ? 'warning' : 'info' });
+    audit(db, { userId: user.id, ip, action: 'stock.import', entity: 'product', details: { ...counts, noPrice: base.noPrice, existing: opts.existing }, severity: counts.set ? 'warning' : 'info' });
   });
   return { ...base, applied: true };
 }

@@ -69,10 +69,15 @@ describe('reading a stock sheet', () => {
     expect(s.rows[1].errors.join(' ')).toMatch(/Stock "-2"/);
     expect(s.rows[1].errors.join(' ')).toMatch(/GST "150"/);
     expect(s.rows[1].errors.join(' ')).toMatch(/Yes or No/);
-    expect(s.rows[2].errors).toContain('Stock is empty (write 0 if there is none)');
+    expect(s.rows[2].errors).toEqual([]);
+    expect(s.rows[2].stockMilli).toBeNull();
   });
-  it('needs a name and a stock column', () => {
-    expect(readStockSheet(parseDelimited('Product name,Price\nA,1\n')).error).toMatch(/Stock/);
+  it('needs a name column; price and stock columns are optional (a plain product list works)', () => {
+    const list = readStockSheet(parseDelimited('SKU,Product name,Cost price,Selling price,Stock\n01,Paper plate,,,\n02,"7"" plain bagasse",,,\n'));
+    expect(list.error).toBeUndefined();
+    expect(list.rows).toMatchObject([{ sku: '01', name: 'Paper plate', sellingPrice: null, purchasePrice: null, stockMilli: null, errors: [] }, { sku: '02', name: '7" plain bagasse', errors: [] }]);
+    expect(readStockSheet(parseDelimited('SKU,Product name\nA1,Tea\n')).rows[0]).toMatchObject({ sku: 'A1', name: 'Tea', errors: [] });
+    expect(readStockSheet(parseDelimited('SKU,Price\nA,1\n')).error).toMatch(/Product name/);
     expect(readStockSheet(parseDelimited('hello\nworld\n')).error).toMatch(/heading row/);
   });
 });

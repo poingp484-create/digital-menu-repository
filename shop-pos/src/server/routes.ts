@@ -880,6 +880,43 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     });
   });
 
+  /**
+   * "Fill in prices & stock": sets a product's cost, selling price and counted stock in one step.
+   * Fields left out (or null) are not changed. A stock change is recorded as an adjustment, so history stays complete.
+   */
+  router.post('/api/admin/products/:id/fill', device, admin, (req) => {
+    const d = db();
+    const id = int(req.params.id, 'id');
+    const b = req.body ?? {};
+    const given = (k: string) => b[k] !== undefined && b[k] !== null && b[k] !== '';
+    const purchase = given('purchasePrice') ? money(b.purchasePrice, 'Cost price', { allowZero: true }) : null;
+    const selling = given('sellingPrice') ? money(b.sellingPrice, 'Selling price') : null;
+    const stock = given('stockMilli') ? int(b.stockMilli, 'Stock', { min: 0, max: 1_000_000_000_000 }) : null;
+    if (purchase === null && selling === null && stock === null) throw new ApiError(400, 'Nothing to save');
+    const u = getUser(req);
+    return d.tx(() => {
+      const p = d.get('SELECT * FROM products WHERE id = ?', id);
+      if (!p) throw new ApiError(404, 'Product not found');
+      if (p.deleted_at) throw new ApiError(409, 'This product is deleted. Restore it first.');
+      const changed: Record<string, unknown> = {};
+      if (purchase !== null && purchase !== p.purchase_price) changed.purchase_price = { from: p.purchase_price, to: purchase };
+      if (selling !== null && selling !== p.selling_price) changed.selling_price = { from: p.selling_price, to: selling };
+      if (Object.keys(changed).length) {
+        d.run('UPDATE products SET purchase_price = ?, selling_price = ?, updated_at = ? WHERE id = ?', purchase ?? p.purchase_price, selling ?? p.selling_price, nowIso(), id);
+        audit(d, { userId: u.id, ip: req.ip, action: 'product.update', entity: 'product', entityId: p.sku, details: changed });
+      }
+      let balance = p.stock_milli;
+      if (stock !== null && stock !== p.stock_milli) {
+        if (!p.track_stock) throw new ApiError(400, 'Stock tracking is off for this product (turn it on in Edit first)');
+        const delta = stock - p.stock_milli;
+        const first = !d.get('SELECT 1 x FROM stock_movements WHERE product_id = ?', id);
+        balance = moveStock(d, u.id, id, first ? 'opening' : 'adjustment', delta, 'adjustment', null, first ? 'Opening stock' : 'Stock count');
+        audit(d, { userId: u.id, ip: req.ip, action: 'stock.adjust', entity: 'product', entityId: p.sku, details: { delta, balance, reason: 'Fill in prices & stock' }, severity: first ? 'info' : 'warning' });
+      }
+      return { ok: true, product: d.get('SELECT id, sku, name, purchase_price, selling_price, stock_milli FROM products WHERE id = ?', id) };
+    });
+  });
+
   router.get('/api/admin/products/:id/movements', device, admin, (req) =>
     db().all('SELECT m.*, u.full_name user_name FROM stock_movements m JOIN users u ON u.id = m.user_id WHERE product_id = ? ORDER BY m.id DESC LIMIT 500', int(req.params.id, 'id')));
 

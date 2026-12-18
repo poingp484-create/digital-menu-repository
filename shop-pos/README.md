@@ -9,7 +9,7 @@ There are no subscriptions, no cloud database and no internet requirement.
 ## Features
 - **Quick billing**: enter the bill amount and the amount paid, and the change is shown instantly. Supports cash, UPI, card, split and custom payment methods.
 - **Discounts** in ₹ or % on quick and itemised bills (per item too), within a limit set by the owner; shown on receipts, the dashboard and reports.
-- **Import existing stock** from Excel, CSV or rows pasted from Excel, with a check of every row before anything is saved.
+- **Import existing stock** from Excel, CSV or rows pasted from Excel, with a check of every row before anything is saved. A product list without prices works too; then **Fill in prices & stock** on one screen.
 - **UPI QR with the exact amount**: shown on the billing screen and printed at the bottom of the bill before the customer pays (made from the shop's UPI ID; no payment company needed).
 - **Itemised billing** (optional): product search, barcode scanning, discounts within limits, and GST (CGST/SGST/IGST, HSN, inclusive or exclusive pricing). Prints a tax invoice or a receipt.
 - **Employees**: each person has their own code and PIN. Shifts, attendance, per‑employee permissions and activity logs are recorded. Employees never see shop totals or other employees' figures.
