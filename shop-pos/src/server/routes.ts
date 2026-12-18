@@ -735,9 +735,12 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
 
   router.get('/api/admin/products', device, admin, (req) => {
     const q = (req.query.get('q') ?? '').trim();
+    const deleted = req.query.get('deleted') === '1' ? 1 : 0;
     return db().all(
       `SELECT p.*, COALESCE(c.name,'') category, COALESCE(s.name,'') supplier FROM products p LEFT JOIN categories c ON c.id = p.category_id LEFT JOIN suppliers s ON s.id = p.supplier_id
-        WHERE (?1 = '' OR p.name LIKE '%' || ?1 || '%' OR p.sku LIKE '%' || ?1 || '%' OR p.barcode = ?1) ORDER BY p.active DESC, p.name LIMIT 2000`, q);
+        WHERE (p.deleted_at IS NOT NULL) = ?2
+          AND (?1 = '' OR p.name LIKE '%' || ?1 || '%' OR p.sku LIKE '%' || ?1 || '%' OR p.deleted_sku LIKE '%' || ?1 || '%' OR p.barcode = ?1)
+        ORDER BY ${deleted ? 'p.deleted_at DESC' : 'p.active DESC, p.name'} LIMIT 2000`, q, deleted);
   });
 
   const productFields = (b: any) => {
@@ -781,6 +784,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     return d.tx(() => {
       const old = d.get('SELECT * FROM products WHERE id = ?', id);
       if (!old) throw new ApiError(404, 'Product not found');
+      if (old.deleted_at) throw new ApiError(409, 'This product is deleted. Restore it first.');
       d.run(`UPDATE products SET sku=?, barcode=?, name=?, category_id=?, supplier_id=?, hsn=?, unit=?, purchase_price=?, selling_price=?, tax_rate_bp=?, price_includes_tax=?, track_stock=?, low_stock_milli=?, active=?, updated_at=? WHERE id = ?`,
         f.sku, f.barcode, f.name, f.category_id, f.supplier_id, f.hsn, f.unit, f.purchase_price, f.selling_price, f.tax_rate_bp, f.price_includes_tax, f.track_stock, f.low_stock_milli, f.active, nowIso(), id);
       const changed: Record<string, unknown> = {};
@@ -831,11 +835,48 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     return d.tx(() => {
       const p = d.get('SELECT * FROM products WHERE id = ?', id);
       if (!p) throw new ApiError(404, 'Product not found');
+      if (p.deleted_at) throw new ApiError(409, 'This product is deleted. Restore it first.');
       const delta = req.body?.newQtyMilli !== undefined ? int(req.body.newQtyMilli, 'New quantity', { min: 0 }) - p.stock_milli : int(req.body?.deltaMilli, 'Quantity change');
       if (delta === 0) throw new ApiError(400, 'No change in quantity');
       const bal = moveStock(d, getUser(req).id, id, 'adjustment', delta, 'adjustment', null, reason);
       audit(d, { userId: getUser(req).id, ip: req.ip, action: 'stock.adjust', entity: 'product', entityId: p.sku, details: { delta, balance: bal, reason }, severity: 'warning' });
       return { balance: bal };
+    });
+  });
+
+  /**
+   * Deletes a product from the inventory. The row stays (past bills, stock history and purchases refer to it and
+   * can never change), but it disappears from Inventory, billing and stock reports, and its SKU and barcode are freed.
+   */
+  router.post('/api/admin/products/:id/delete', device, admin, (req) => {
+    const d = db();
+    const id = int(req.params.id, 'id');
+    return d.tx(() => {
+      const p = d.get('SELECT * FROM products WHERE id = ?', id);
+      if (!p) throw new ApiError(404, 'Product not found');
+      if (p.deleted_at) return { ok: true };
+      d.run(`UPDATE products SET deleted_at = ?, deleted_sku = sku, deleted_barcode = barcode, sku = ?, barcode = NULL, active = 0, updated_at = ? WHERE id = ?`,
+        nowIso(), `~deleted-${id}`, nowIso(), id);
+      audit(d, { userId: getUser(req).id, ip: req.ip, action: 'product.delete', entity: 'product', entityId: p.sku,
+        details: { name: p.name, stockMilli: p.stock_milli, reason: str(req.body?.reason, 'Reason', { optional: true, max: 200 }) }, severity: 'warning' });
+      return { ok: true };
+    });
+  });
+
+  router.post('/api/admin/products/:id/restore', device, admin, (req) => {
+    const d = db();
+    const id = int(req.params.id, 'id');
+    return d.tx(() => {
+      const p = d.get('SELECT * FROM products WHERE id = ?', id);
+      if (!p) throw new ApiError(404, 'Product not found');
+      if (!p.deleted_at) return { ok: true };
+      const skuUser = d.get('SELECT name FROM products WHERE sku = ? COLLATE NOCASE AND id <> ?', p.deleted_sku, id);
+      if (skuUser) throw new ApiError(409, `The SKU ${p.deleted_sku} is now used by "${skuUser.name}". Change that product's SKU first.`);
+      const bcUser = p.deleted_barcode ? d.get('SELECT name FROM products WHERE barcode = ? AND id <> ?', p.deleted_barcode, id) : null;
+      if (bcUser) throw new ApiError(409, `The barcode ${p.deleted_barcode} is now used by "${bcUser.name}". Change that product's barcode first.`);
+      d.run('UPDATE products SET sku = deleted_sku, barcode = deleted_barcode, deleted_at = NULL, deleted_sku = NULL, deleted_barcode = NULL, active = 1, updated_at = ? WHERE id = ?', nowIso(), id);
+      audit(d, { userId: getUser(req).id, ip: req.ip, action: 'product.restore', entity: 'product', entityId: p.deleted_sku, details: { name: p.name } });
+      return { ok: true };
     });
   });
 
@@ -846,7 +887,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const r = parseRange(req.query);
     const d = db();
     const rows = d.all(`SELECT pu.*, COALESCE(s.name,'') supplier, u.full_name user_name FROM purchases pu LEFT JOIN suppliers s ON s.id = pu.supplier_id JOIN users u ON u.id = pu.user_id WHERE pu.purchase_date BETWEEN ? AND ? ORDER BY pu.id DESC`, r.from, r.to);
-    for (const p of rows) p.items = d.all('SELECT pi.*, pr.name, pr.sku FROM purchase_items pi JOIN products pr ON pr.id = pi.product_id WHERE purchase_id = ?', p.id);
+    for (const p of rows) p.items = d.all('SELECT pi.*, pr.name, COALESCE(pr.deleted_sku, pr.sku) sku FROM purchase_items pi JOIN products pr ON pr.id = pi.product_id WHERE purchase_id = ?', p.id);
     return rows;
   });
 
@@ -859,8 +900,8 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       const date = b.date ? dateStr(b.date, 'Date') : bizDate();
       let total = 0;
       const parsed = items.map((i: any) => {
-        const p = d.get('SELECT * FROM products WHERE id = ?', int(i.productId, 'Product'));
-        if (!p) throw new ApiError(400, 'Unknown product');
+        const p = d.get('SELECT * FROM products WHERE id = ? AND deleted_at IS NULL', int(i.productId, 'Product'));
+        if (!p) throw new ApiError(400, 'Unknown or deleted product');
         const qty = int(i.qtyMilli, 'Quantity', { min: 1 });
         const cost = money(i.unitCost, 'Unit cost', { allowZero: true });
         total += Math.round((qty * cost) / 1000);

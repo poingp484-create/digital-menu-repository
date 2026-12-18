@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ExportButtons, RangePicker, adminApi, rangeQuery, useRange } from './common';
-import { Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
+import { Confirm, Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
 import { downloadFile, fmtDate, fmtDateTime, todayStr } from '../lib/api';
 
@@ -24,7 +24,9 @@ export function Inventory() {
 function Products() {
   const [q, setQ] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
-  const list = useAsync(() => adminApi.get(`/api/admin/products?q=${encodeURIComponent(q)}`), [q]);
+  const [showDeleted, setShowDeleted] = useState(false);
+  const list = useAsync(() => adminApi.get(`/api/admin/products?q=${encodeURIComponent(q)}${showDeleted ? '&deleted=1' : ''}`), [q, showDeleted]);
+  const [del, setDel] = useState<any>(null);
   const [edit, setEdit] = useState<any>(null);
   const [adjust, setAdjust] = useState<any>(null);
   const [history, setHistory] = useState<any>(null);
@@ -35,7 +37,8 @@ function Products() {
     <>
       <div className="filters">
         <input className="input" placeholder="Search name, SKU or barcode" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 280 }} />
-        <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Low stock only</label>
+        <label className="check"><input type="checkbox" checked={lowOnly} disabled={showDeleted} onChange={(e) => setLowOnly(e.target.checked)} /> Low stock only</label>
+        <label className="check"><input type="checkbox" checked={showDeleted} onChange={(e) => { setShowDeleted(e.target.checked); setLowOnly(false); }} /> Show deleted</label>
         <span className="spacer" />
         <ExportButtons type="inventory" range={range} />
         <button className="btn" onClick={() => setImporting(true)}>Import existing stock…</button>
@@ -49,7 +52,7 @@ function Products() {
               const low = p.track_stock && p.stock_milli <= p.low_stock_milli;
               return (
                 <tr key={p.id} style={{ opacity: p.active ? 1 : 0.5 }}>
-                  <td className="mono small">{p.sku}</td>
+                  <td className="mono small">{p.deleted_at ? p.deleted_sku : p.sku}</td>
                   <td>{p.name}{p.barcode && <div className="small muted mono">{p.barcode}</div>}</td>
                   <td>{p.category}</td>
                   <td className="num">{formatINR(p.purchase_price)}</td>
@@ -58,9 +61,16 @@ function Products() {
                   <td className="num">{p.track_stock ? <span style={{ color: low ? 'var(--red)' : undefined, fontWeight: low ? 650 : undefined }}>{formatQty(p.stock_milli)} {p.unit}</span> : <span className="faint">not tracked</span>}</td>
                   <td>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      {p.track_stock ? <button className="btn sm" onClick={() => setAdjust(p)}>Add stock</button> : null}
-                      <button className="btn sm ghost" onClick={() => setHistory(p)}>History</button>
-                      <button className="btn sm ghost" onClick={() => setEdit(p)}>Edit</button>
+                      {p.deleted_at ? <>
+                        <span className="small muted">Deleted {fmtDate(p.deleted_at.slice(0, 10))}</span>
+                        <button className="btn sm ghost" onClick={() => setHistory(p)}>History</button>
+                        <button className="btn sm" onClick={async () => { try { await adminApi.post(`/api/admin/products/${p.id}/restore`); toast(`${p.name} restored`, 'ok'); list.reload(); } catch (e) { toast(errMsg(e), 'error'); } }}>Restore</button>
+                      </> : <>
+                        {p.track_stock ? <button className="btn sm" onClick={() => setAdjust(p)}>Add stock</button> : null}
+                        <button className="btn sm ghost" onClick={() => setHistory(p)}>History</button>
+                        <button className="btn sm ghost" onClick={() => setEdit(p)}>Edit</button>
+                        <button className="btn sm ghost danger" onClick={() => setDel(p)} aria-label={`Delete ${p.name}`}>Delete</button>
+                      </>}
                     </div>
                   </td>
                 </tr>
@@ -68,10 +78,17 @@ function Products() {
             })}
           </tbody>
         </table>
-        {rows.length === 0 && <div className="empty">{q || lowOnly ? 'No products match.' : 'No products yet. Inventory is optional: quick billing works without any products.'}</div>}
+        {rows.length === 0 && <div className="empty">{showDeleted ? (q ? 'No deleted products match.' : 'No deleted products.') : q || lowOnly ? 'No products match.' : 'No products yet. Inventory is optional: quick billing works without any products.'}</div>}
       </div>
       {edit && <ProductEditor p={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
       {adjust && <Adjust p={adjust} onClose={() => setAdjust(null)} onDone={() => { setAdjust(null); list.reload(); }} />}
+      {del && <Confirm title={`Delete ${del.name}?`} danger confirmLabel="Delete product" onClose={() => setDel(null)}
+        text={<div className="col" style={{ gap: 8 }}>
+          <span>It will be removed from Inventory and from billing (search and barcode).</span>
+          {del.track_stock && del.stock_milli !== 0 ? <span className="alert warn">It still has <b>{formatQty(del.stock_milli)} {del.unit}</b> in stock. That stock will no longer be shown.</span> : null}
+          <span className="small muted">Past bills and its stock history are kept unchanged. Its SKU and barcode can be used for another product. You can bring it back with "Show deleted" → Restore.</span>
+        </div>}
+        onConfirm={async () => { await adminApi.post(`/api/admin/products/${del.id}/delete`); toast(`${del.name} deleted`, 'ok'); list.reload(); }} />}
       {importing && <ImportStock onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
       {history && <History p={history} onClose={() => setHistory(null)} />}
     </>

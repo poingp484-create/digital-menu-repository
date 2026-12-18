@@ -63,6 +63,12 @@ approved item refunds return it.
    **add the quantity** to their stock, or **replace** their stock with the counted quantity. Their prices are not changed.
 4. Press **Check**. Every row shows what will happen, and any problem is explained (missing price, wrong number,
    same product twice…). **Import** is possible only when no row has a problem, and then everything is saved at once.
+**Delete** removes a product you no longer sell from Inventory, billing search and barcode scanning, after asking
+(and warning if it still has stock). Past bills, purchases and its stock history are kept unchanged, as they must
+be; its SKU and barcode become free for another product. Tick **Show deleted** to see deleted products and
+**Restore** one (if its SKU or barcode has been reused meanwhile, ShopPOS says which product uses it). Deleting and
+restoring are recorded in the audit log.
+
 New products without an SKU get one automatically (P00001…). Imports are in the stock history and the audit log.
 Old .xls files must be saved as .xlsx or CSV first.
 

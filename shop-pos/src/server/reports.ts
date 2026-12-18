@@ -297,7 +297,7 @@ export function buildReport(db: Db, type: string, r: Range, q: URLSearchParams):
     }
     case 'stock-movements': {
       const rows = db.all(
-        `SELECT m.created_at, p.sku, p.name, m.type, m.qty_milli, m.balance_after, m.reason, u.full_name user FROM stock_movements m
+        `SELECT m.created_at, COALESCE(p.deleted_sku, p.sku) sku, p.name || CASE WHEN p.deleted_at IS NOT NULL THEN ' (deleted)' ELSE '' END name, m.type, m.qty_milli, m.balance_after, m.reason, u.full_name user FROM stock_movements m
            JOIN products p ON p.id = m.product_id JOIN users u ON u.id = m.user_id WHERE substr(m.created_at,1,10) BETWEEN ? AND ? ORDER BY m.id`, r.from, r.to);
       return { ...base, columns: [c('created_at', 'Date & time', 'datetime'), c('sku', 'SKU'), c('name', 'Product'), c('type', 'Type'), c('qty_milli', 'Qty', 'qty'), c('balance_after', 'Balance', 'qty'), c('reason', 'Reference / reason'), c('user', 'By')], rows, summary: [] };
     }

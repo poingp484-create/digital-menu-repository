@@ -371,4 +371,16 @@ CREATE TRIGGER cash_sessions_closed_final BEFORE UPDATE ON cash_sessions WHEN OL
 CREATE TRIGGER cash_sessions_no_delete BEFORE DELETE ON cash_sessions BEGIN SELECT RAISE(ABORT, 'Cash sessions cannot be deleted'); END;
 `,
   },
+  {
+    version: 2,
+    name: 'deleted products',
+    // A deleted product leaves the inventory and billing but keeps its row, so past bills and stock history
+    // stay complete. Its SKU and barcode are freed for reuse and remembered for "Restore".
+    sql: `
+ALTER TABLE products ADD COLUMN deleted_at TEXT;
+ALTER TABLE products ADD COLUMN deleted_sku TEXT;
+ALTER TABLE products ADD COLUMN deleted_barcode TEXT;
+CREATE INDEX idx_products_deleted ON products(deleted_at);
+`,
+  },
 ];

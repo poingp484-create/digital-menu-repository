@@ -50,10 +50,10 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
     const errs = [...r.errors];
     // Match an existing product: SKU first, then barcode, then exact name.
     let p: Row | undefined;
-    if (r.sku) p = db.get('SELECT * FROM products WHERE sku = ? COLLATE NOCASE', r.sku);
-    if (!p && r.barcode) p = db.get('SELECT * FROM products WHERE barcode = ?', r.barcode);
+    if (r.sku) p = db.get('SELECT * FROM products WHERE sku = ? COLLATE NOCASE AND deleted_at IS NULL', r.sku);
+    if (!p && r.barcode) p = db.get('SELECT * FROM products WHERE barcode = ? AND deleted_at IS NULL', r.barcode);
     if (!p && !r.sku && r.name) {
-      const byName = db.all('SELECT * FROM products WHERE name = ? COLLATE NOCASE', r.name);
+      const byName = db.all('SELECT * FROM products WHERE name = ? COLLATE NOCASE AND deleted_at IS NULL', r.name);
       if (byName.length > 1) errs.push('More than one product has this name; add the SKU column to say which one');
       else p = byName[0];
     }

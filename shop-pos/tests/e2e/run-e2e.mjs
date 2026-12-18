@@ -203,10 +203,27 @@ try {
   await admin.screenshot({ path: path.join(shotDir, '07-import-stock.png') });
   await idlg.getByTestId('import-apply').click();
   await idlg.waitFor({ state: 'detached', timeout: 10000 });
-  await admin.getByRole('cell', { name: 'Basmati Rice 5kg' }).waitFor({ timeout: 10000 });
+  await admin.getByRole('cell', { name: 'Basmati Rice 5kg', exact: true }).waitFor({ timeout: 10000 });
   const invText = await admin.locator('.page table').first().innerText();
   check('Imported products appear in Inventory with their stock', /Basmati Rice 5kg[\s\S]*12 pcs/.test(invText) && /Sugar 1kg[\s\S]*30 pcs/.test(invText));
   await admin.screenshot({ path: path.join(shotDir, '08-inventory-after-import.png') });
+
+  // ---- 12. Delete a product, then find it under "Show deleted" and restore it
+  await admin.getByRole('button', { name: 'Delete Sugar 1kg' }).click();
+  const cdlg = admin.getByRole('dialog');
+  const ctext = await cdlg.innerText();
+  await admin.screenshot({ path: path.join(shotDir, '09-delete-product.png') });
+  await cdlg.getByRole('button', { name: 'Delete product' }).click();
+  await cdlg.waitFor({ state: 'detached' });
+  await admin.getByRole('cell', { name: 'Sugar 1kg', exact: true }).waitFor({ state: 'detached', timeout: 10000 });
+  check('Deleting a product asks first (warns about its 30 in stock) and removes it from the list', ctext.includes('30 pcs') && !(await admin.locator('.page table').first().innerText()).includes('Sugar 1kg'));
+  await admin.getByLabel('Show deleted').check();
+  await admin.getByRole('cell', { name: 'Sugar 1kg', exact: true }).waitFor({ timeout: 10000 });
+  await admin.getByRole('button', { name: 'Restore' }).click();
+  await admin.getByText('Sugar 1kg restored').waitFor();
+  await admin.getByLabel('Show deleted').uncheck();
+  await admin.getByRole('cell', { name: 'Sugar 1kg', exact: true }).waitFor({ timeout: 10000 });
+  check('Deleted product appears under "Show deleted" and can be restored', true);
 
   check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;
