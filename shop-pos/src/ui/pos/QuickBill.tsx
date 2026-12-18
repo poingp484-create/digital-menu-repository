@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { MoneyInput, toast } from '../lib/components';
-import { PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
+import { DiscountField, PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, useBillDiscount, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, printSale, usePos } from './context';
 import { formatINR } from '../../shared/money';
 import { fmtTime } from '../lib/api';
 
 /** Fast billing: type the bill amount, what the customer paid, and the change is shown instantly. */
 export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill: () => void }) {
-  const { boot } = usePos();
+  const { boot, can } = usePos();
   const [amount, setAmount] = useState<number | null>(null);
+  const disc = useBillDiscount();
+  const discount = disc.paise(amount);
+  // What the customer pays: the bill amount less any discount.
+  const toPay = amount && discount < amount ? amount - discount : amount && discount === 0 ? amount : null;
   const [split, setSplit] = useState(false);
   const [recent, setRecent] = useState<any[]>([]);
   const pay = usePaymentState();
@@ -21,9 +25,10 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
   useEffect(() => { amountRef.current?.focus(); }, []);
 
   const finish = async (payments: PaymentLine[]) => {
-    const sale = await submit({ mode: 'quick', amount, payments }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, amount, boot.upi.printReceiptAfterQrBill) });
+    const sale = await submit({ mode: 'quick', amount, billDiscount: discount || undefined, payments }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, toPay, boot.upi.printReceiptAfterQrBill) });
     if (sale) {
       setAmount(null);
+      disc.reset();
       pay.reset();
       setSplit(false);
       setTimeout(() => amountRef.current?.focus(), 0);
@@ -31,14 +36,15 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
   };
 
   const complete = () => {
-    const r = singlePayment(amount, pay);
+    if (amount && discount >= amount) { toast('The discount must be less than the bill', 'error'); return; }
+    const r = singlePayment(toPay, pay);
     if (r.error) { toast(r.error, 'error'); return; }
     void finish(r.payments!);
   };
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !split) { setAmount(null); pay.reset(); amountRef.current?.focus(); }
+      if (e.key === 'Escape' && !split) { setAmount(null); disc.reset(); pay.reset(); amountRef.current?.focus(); }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
@@ -55,8 +61,12 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
           </div>
           {boot.billing.quickTaxRateBp > 0 && <span className="small muted">Includes GST at {boot.billing.quickTaxRateBp / 100}%.</span>}
         </div>
-        <PaymentFields total={amount} s={pay} paidRef={paidRef} onEnter={complete} onSplit={() => amount && setSplit(true)} billBody={() => (amount ? { mode: 'quick', amount } : null)} />
-        <button className="btn primary complete" disabled={busy || !amount} onClick={complete}>{busy ? 'Saving…' : `Complete sale${amount ? ' · ' + formatINR(amount) : ''}`} <span className="small" style={{ opacity: 0.6, marginLeft: 6 }}>Enter</span></button>
+        {can('pos.discount') && <DiscountField d={disc} base={amount} />}
+        {discount > 0 && toPay !== null && (
+          <div className="row" data-testid="quick-to-pay" style={{ fontSize: 15 }}><span className="muted">To pay after discount</span><b className="right num" style={{ fontSize: 22 }}>{formatINR(toPay)}</b></div>
+        )}
+        <PaymentFields total={toPay} s={pay} paidRef={paidRef} onEnter={complete} onSplit={() => toPay && setSplit(true)} billBody={() => (toPay ? { mode: 'quick', amount, billDiscount: discount || undefined } : null)} />
+        <button className="btn primary complete" disabled={busy || !toPay} onClick={complete}>{busy ? 'Saving…' : `Complete sale${toPay ? ' · ' + formatINR(toPay) : ''}`} <span className="small" style={{ opacity: 0.6, marginLeft: 6 }}>Enter</span></button>
         <p className="small faint">Enter moves from bill amount to customer paid, then completes. Esc clears. Alt+1…9 picks a payment method.</p>
       </div>
       <div className="side-list">
@@ -74,7 +84,7 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
           ))}
         </div>
       </div>
-      {split && amount && <SplitDialog total={amount} methods={boot.paymentMethods} onClose={() => setSplit(false)} onConfirm={finish} />}
+      {split && toPay && <SplitDialog total={toPay} methods={boot.paymentMethods} onClose={() => setSplit(false)} onConfirm={finish} />}
     </div>
   );
 }

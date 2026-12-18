@@ -155,3 +155,29 @@ export function financialYear(d: Date): string {
   const start = d.getMonth() >= 3 ? y : y - 1;
   return `${String(start).slice(2)}-${String(start + 1).slice(2)}`;
 }
+
+/**
+ * Applies a discount on the whole bill (an amount off what the customer pays) by spreading it over the lines
+ * in proportion to each line's amount. Each line's own GST is then worked out on its reduced value, which is
+ * how GST treats a discount shown on the invoice. Returns new lines; the input is not changed.
+ * For lines priced before tax, the share is converted to a pre-tax discount so the customer's total still
+ * drops by the amount given (to within a paisa from rounding).
+ */
+export function spreadBillDiscount(lines: LineInput[], billDiscount: Paise, interstate: boolean): LineInput[] {
+  if (!Number.isInteger(billDiscount) || billDiscount < 0) throw new BillingError('Invalid bill discount');
+  if (billDiscount === 0) return lines.map((l) => ({ ...l }));
+  const before = lines.map((l) => calcLine(l, interstate));
+  const base = before.reduce((a, r) => a + r.total, 0);
+  if (billDiscount >= base) throw new BillingError(`Discount must be less than the bill (${formatINR(base)})`);
+  // Shares in proportion to line totals; the rounding remainder goes to the largest line.
+  const shares = before.map((r) => Math.floor((billDiscount * r.total) / base));
+  let largest = 0;
+  before.forEach((r, i) => { if (r.total > before[largest].total) largest = i; });
+  shares[largest] += billDiscount - shares.reduce((a, b) => a + b, 0);
+  return lines.map((l, i) => {
+    const share = shares[i];
+    const extra = l.taxRateBp > 0 && !l.priceIncludesTax ? roundHalfUp((share * 10000) / (10000 + l.taxRateBp)) : share;
+    const gross = before[i].gross;
+    return { ...l, discount: Math.min(gross, l.discount + extra) };
+  });
+}

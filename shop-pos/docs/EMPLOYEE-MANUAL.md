@@ -24,6 +24,15 @@ Example: bill ₹1,550, customer pays ₹1,600 → change **₹50**.
 - For UPI/card you can type the reference / approval number (optional).
 - Clicking twice or a slow network can **not** create a duplicate bill — every bill attempt has a unique key.
 
+## Discount
+If you are allowed to give discounts, **Discount on the bill** appears on both billing screens.
+- Choose **₹** to take an amount off, or **%** for a percentage (the rupee amount is shown next to it).
+- *To pay after discount* shows what the customer pays; the change and the UPI QR use this amount.
+- On the itemised bill you can also give a discount on a single item (Discount column). A bill discount is shared
+  over the items in proportion, so GST is worked out correctly on each one.
+- The owner sets the largest discount a cashier may give (Settings → Billing). Above it, the bill is refused: ask the owner.
+- The discount is printed on the receipt and counted in the owner's reports.
+
 ## UPI payment with a QR code
 When you choose **UPI** and the owner has set the shop's UPI ID, a QR code for the **exact bill amount** appears on the
 screen. The customer scans it with any UPI app (Google Pay, PhonePe, Paytm, BHIM, bank apps) and the amount is already

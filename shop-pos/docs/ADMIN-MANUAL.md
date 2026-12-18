@@ -12,7 +12,8 @@ Roles:
 Choose a period: Today, Yesterday, Last 7 days, Last 30 days, This month, This year, or Custom dates. Each figure is
 compared with the previous period of the same length (▲/▼ %).
 
-Figures: total sales, transactions, average bill, net sales after refunds, cash / UPI / card collections, expenses,
+Figures: total sales (what customers paid, after discounts), transactions, average bill, net sales after refunds,
+discounts given, cash / UPI / card collections, expenses,
 opening cash, **expected closing cash**, counted cash, discrepancy, employee activity, sales by hour/day/month,
 payment mix, alerts (refunds waiting for approval, low stock, cash differences, failed logins) and the latest bills.
 It refreshes every 10 seconds, so bills from all counters appear live.
@@ -49,8 +50,21 @@ the receipt. Mistakes are **voided** with a reason (kept in the record), never d
 
 ## Inventory
 Products: name, SKU, barcode, category, HSN code, GST rate, price inclusive/exclusive of GST, cost, stock,
-low‑stock level, unit. **Adjust stock** (damage, count correction…) with a reason. **Purchases** from suppliers
-increase stock. Every change is in the stock history. Sales reduce stock and approved item refunds return it.
+low‑stock level, unit. **Add stock** on a product: add or remove a quantity, or set the counted quantity, with a
+reason. **Purchases** from suppliers increase stock. Every change is in the stock history. Sales reduce stock and
+approved item refunds return it.
+
+**Import existing stock…** loads many products at once:
+1. Download the Excel template, or use your own sheet. Recognised columns: Product name (or Item, Name), Selling price
+   (or MRP, Price, Rate), Stock (or Qty, Quantity), and optionally SKU, Barcode, Category, Unit, Cost, GST %, HSN,
+   Price includes GST (Yes/No), Low stock alert. Title rows above the headings are fine; other columns are ignored.
+2. Choose the file (Excel .xlsx or CSV), or select the rows in Excel including the heading row, copy and paste.
+3. Choose what happens to products already in ShopPOS (matched by SKU, then barcode, then exact name):
+   **add the quantity** to their stock, or **replace** their stock with the counted quantity. Their prices are not changed.
+4. Press **Check**. Every row shows what will happen, and any problem is explained (missing price, wrong number,
+   same product twice…). **Import** is possible only when no row has a problem, and then everything is saved at once.
+New products without an SKU get one automatically (P00001…). Imports are in the stock history and the audit log.
+Old .xls files must be saved as .xlsx or CSV first.
 
 ## Employees
 Add employees (name, code, PIN, role). Choose permissions for each cashier: itemised billing, discounts, refund

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ExportButtons, RangePicker, adminApi, rangeQuery, useRange } from './common';
 import { Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
-import { fmtDate, fmtDateTime, todayStr } from '../lib/api';
+import { downloadFile, fmtDate, fmtDateTime, todayStr } from '../lib/api';
 
 const GST_RATES = [0, 25, 100, 150, 300, 500, 1200, 1800, 2800, 4000];
 
@@ -28,6 +28,7 @@ function Products() {
   const [edit, setEdit] = useState<any>(null);
   const [adjust, setAdjust] = useState<any>(null);
   const [history, setHistory] = useState<any>(null);
+  const [importing, setImporting] = useState(false);
   const rows = (list.data ?? []).filter((p: any) => !lowOnly || (p.track_stock && p.active && p.stock_milli <= p.low_stock_milli));
   const [range] = useRange('today');
   return (
@@ -37,6 +38,7 @@ function Products() {
         <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Low stock only</label>
         <span className="spacer" />
         <ExportButtons type="inventory" range={range} />
+        <button className="btn" onClick={() => setImporting(true)}>Import existing stock…</button>
         <button className="btn primary" onClick={() => setEdit({})}>Add product</button>
       </div>
       <div className="panel table-wrap">
@@ -56,7 +58,7 @@ function Products() {
                   <td className="num">{p.track_stock ? <span style={{ color: low ? 'var(--red)' : undefined, fontWeight: low ? 650 : undefined }}>{formatQty(p.stock_milli)} {p.unit}</span> : <span className="faint">not tracked</span>}</td>
                   <td>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      {p.track_stock ? <button className="btn sm" onClick={() => setAdjust(p)}>Adjust</button> : null}
+                      {p.track_stock ? <button className="btn sm" onClick={() => setAdjust(p)}>Add stock</button> : null}
                       <button className="btn sm ghost" onClick={() => setHistory(p)}>History</button>
                       <button className="btn sm ghost" onClick={() => setEdit(p)}>Edit</button>
                     </div>
@@ -70,6 +72,7 @@ function Products() {
       </div>
       {edit && <ProductEditor p={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); list.reload(); }} />}
       {adjust && <Adjust p={adjust} onClose={() => setAdjust(null)} onDone={() => { setAdjust(null); list.reload(); }} />}
+      {importing && <ImportStock onClose={() => setImporting(false)} onDone={() => { setImporting(false); list.reload(); }} />}
       {history && <History p={history} onClose={() => setHistory(null)} />}
     </>
   );
@@ -131,12 +134,109 @@ function ProductEditor({ p, onClose, onDone }: { p: any; onClose: () => void; on
   );
 }
 
+/**
+ * Load the shop's existing stock from Excel / CSV / rows pasted from Excel.
+ * Step 1 checks every row and shows what will happen; step 2 imports, only when no row has a problem.
+ */
+function ImportStock({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [file, setFile] = useState<{ name: string; base64: string } | null>(null);
+  const [text, setText] = useState('');
+  const [existing, setExisting] = useState<'add' | 'set'>('add');
+  const [check, setCheck] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const source = () => (file ? { fileName: file.name, fileBase64: file.base64 } : { text });
+  const run = async (apply: boolean) => {
+    setBusy(true);
+    try {
+      const r = await adminApi.post('/api/admin/products/import', { ...source(), existing, apply });
+      if (apply) {
+        toast(`Imported: ${r.counts.create} new product(s), ${r.counts.add + r.counts.set} stock update(s).`, 'ok');
+        onDone();
+      } else setCheck(r);
+    } catch (e) { toast(errMsg(e), 'error'); }
+    setBusy(false);
+  };
+  const pick = (f: File | undefined) => {
+    setCheck(null);
+    if (!f) { setFile(null); return; }
+    if (f.size > 15 * 1024 * 1024) { toast('The file is larger than 15 MB', 'error'); return; }
+    const rd = new FileReader();
+    rd.onload = () => setFile({ name: f.name, base64: String(rd.result).split(',')[1] ?? '' });
+    rd.readAsDataURL(f);
+  };
+  const ACTION: Record<string, [string, string]> = {
+    create: ['New product', 'green'], add: ['Stock added', 'green'], set: ['Stock replaced', 'amber'], unchanged: ['No change', 'grey'], skip: ['Skipped', 'grey'], error: ['Problem', 'red'],
+  };
+  const c = check?.counts;
+  const ready = check?.ok && !busy;
+  return (
+    <Modal title="Import existing stock" size="wide" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn" disabled={busy || (!file && !text.trim())} onClick={() => run(false)} data-testid="import-check">{busy && !check ? 'Checking…' : 'Check'}</button>
+      <button className="btn primary" disabled={!ready} onClick={() => run(true)} data-testid="import-apply">
+        {c ? `Import ${c.create + c.add + c.set} product${c.create + c.add + c.set === 1 ? '' : 's'}` : 'Import'}
+      </button>
+    </>}>
+      <ol className="small" style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <li>Download the template, or use your own sheet with columns such as <b>Product name</b>, <b>Selling price</b> and <b>Stock</b> (also understood: Item, MRP, Price, Qty, Quantity, GST %, HSN, SKU, Barcode, Category, Unit, Cost).</li>
+        <li>Choose the file (Excel .xlsx or CSV), <b>or</b> select the rows in Excel (with the heading row), copy, and paste below.</li>
+        <li>Press <b>Check</b>. Nothing is saved until you press <b>Import</b>, and only when every row is correct.</li>
+      </ol>
+      <div className="row wrap">
+        <button className="btn sm" onClick={() => downloadFile(adminApi, '/api/admin/products/import-template', 'shoppos-stock-template.xlsx').catch((e) => toast(errMsg(e), 'error'))}>Download Excel template</button>
+        <button className="btn sm ghost" onClick={() => downloadFile(adminApi, '/api/admin/products/import-template?format=csv', 'shoppos-stock-template.csv').catch((e) => toast(errMsg(e), 'error'))}>CSV template</button>
+      </div>
+      <div className="grid2">
+        <Field label="File (Excel .xlsx or CSV)">
+          <input className="input" type="file" accept=".xlsx,.csv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => { pick(e.target.files?.[0]); }} style={{ paddingTop: 6 }} />
+        </Field>
+        <Field label="…or paste rows copied from Excel">
+          <textarea className="textarea mono" style={{ minHeight: 36, fontSize: 12 }} value={text} disabled={!!file} onChange={(e) => { setText(e.target.value); setCheck(null); }} placeholder="Product name&#9;Selling price&#9;Stock" />
+        </Field>
+      </div>
+      <Field label="Products that already exist in ShopPOS">
+        <div className="seg">
+          <button className={existing === 'add' ? 'on' : ''} onClick={() => { setExisting('add'); setCheck(null); }}>Add the quantity to their stock</button>
+          <button className={existing === 'set' ? 'on' : ''} onClick={() => { setExisting('set'); setCheck(null); }}>Replace stock with the counted quantity</button>
+        </div>
+      </Field>
+      {check?.error && <div className="alert error">{check.error}</div>}
+      {check && !check.error && (
+        <>
+          <div className="row wrap" data-testid="import-summary">
+            {c.create > 0 && <span className="badge green">{c.create} new</span>}
+            {c.add > 0 && <span className="badge green">{c.add} stock added</span>}
+            {c.set > 0 && <span className="badge amber">{c.set} stock replaced</span>}
+            {c.unchanged > 0 && <span className="badge grey">{c.unchanged} unchanged</span>}
+            {c.skip > 0 && <span className="badge grey">{c.skip} example rows skipped</span>}
+            {c.error > 0 && <span className="badge red">{c.error} with problems — fix them in the file and check again</span>}
+            {check.ignoredHeadings.length > 0 && <span className="small muted">Columns not used: {check.ignoredHeadings.join(', ')}</span>}
+          </div>
+          <div className="table-wrap" style={{ maxHeight: 300, border: '1px solid var(--line)', borderRadius: 8 }}>
+            <table className="t">
+              <thead><tr><th>Row</th><th>Product</th><th>SKU</th><th className="num">Stock now</th><th className="num">After import</th><th>What happens</th></tr></thead>
+              <tbody>{check.rows.map((r: any) => (
+                <tr key={r.line}>
+                  <td className="small muted">{r.line}</td><td>{r.name}</td><td className="mono small">{r.sku || <span className="faint">auto</span>}</td>
+                  <td className="num">{r.currentMilli === null ? '—' : formatQty(r.currentMilli)}</td>
+                  <td className="num">{r.newMilli === null ? '—' : formatQty(r.newMilli)}</td>
+                  <td><span className={`badge ${ACTION[r.action][1]}`}>{ACTION[r.action][0]}</span> <span className="small" style={{ color: r.action === 'error' ? 'var(--red)' : 'var(--muted)' }}>{r.message}</span></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 function Adjust({ p, onClose, onDone }: { p: any; onClose: () => void; onDone: () => void }) {
-  const [mode, setMode] = useState<'set' | 'delta'>('set');
+  const [mode, setMode] = useState<'set' | 'delta'>('delta');
   const [qty, setQty] = useState('');
   const [reason, setReason] = useState('');
   return (
-    <Modal title={`Adjust stock · ${p.name}`} size="narrow" onClose={onClose} footer={<>
+    <Modal title={`Stock · ${p.name}`} size="narrow" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn primary" disabled={!qty || reason.trim().length < 3} onClick={async () => {
         const neg = qty.trim().startsWith('-');
@@ -150,9 +250,9 @@ function Adjust({ p, onClose, onDone }: { p: any; onClose: () => void; onDone: (
       }}>Save</button>
     </>}>
       <p>Current stock: <b>{formatQty(p.stock_milli)} {p.unit}</b></p>
-      <div className="seg"><button className={mode === 'set' ? 'on' : ''} onClick={() => setMode('set')}>Set counted quantity</button><button className={mode === 'delta' ? 'on' : ''} onClick={() => setMode('delta')}>Add / remove</button></div>
-      <Field label={mode === 'set' ? 'Counted quantity' : 'Change (use − to remove)'}><input className="input" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus /></Field>
-      <Field label="Reason"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. stock count, damaged, expired" /></Field>
+      <div className="seg"><button className={mode === 'delta' ? 'on' : ''} onClick={() => setMode('delta')}>Add / remove</button><button className={mode === 'set' ? 'on' : ''} onClick={() => setMode('set')}>Set counted quantity</button></div>
+      <Field label={mode === 'set' ? 'Counted quantity' : 'Quantity to add (use − to remove)'}><input className="input" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus /></Field>
+      <Field label="Reason"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. existing stock, stock count, damaged" /></Field>
     </Modal>
   );
 }

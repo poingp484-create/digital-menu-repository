@@ -64,7 +64,8 @@ shows the exact path, and the tray menu has **Open data folder**.
    **Settings → UPI QR**: type your UPI ID (find it in your UPI app under your profile, e.g. `myshop@okhdfcbank`), scan
    the ₹1 test QR with your phone, then Save. Bills can then show and print a QR code with the exact amount.
 5. **Employees → Add employee**: one account per person, each with their own code and PIN.
-6. **Inventory** (optional): add products if you want itemised bills and stock tracking.
+6. **Inventory** (optional): add products if you want itemised bills and stock tracking. To load what you already
+   have in the shop, use **Import existing stock…** with an Excel sheet (see the Owner manual).
 7. **Settings → Printer (this computer)**: see [Bluetooth printer setup](BLUETOOTH-PRINTER-SETUP.md).
 8. Extra counters: see [Multi-device setup](MULTI-DEVICE-SETUP.md).
 

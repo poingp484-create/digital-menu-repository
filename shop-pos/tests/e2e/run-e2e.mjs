@@ -172,6 +172,42 @@ try {
   await pos.getByTestId('last-bill').getByText('₹420.00').first().waitFor({ timeout: 10000 });
   check('UPI sale of ₹420 completes after payment is confirmed', true);
 
+  // ---- 10. Discount on a quick bill: ₹1,000 with 10% off → pays ₹900; customer gives ₹1,000 → change ₹100
+  await pos.getByLabel('Bill amount').fill('1000');
+  await pos.getByRole('group', { name: 'Discount type' }).getByRole('button', { name: '%' }).click();
+  await pos.getByLabel('Discount on the bill').fill('10');
+  const toPay = (await pos.getByTestId('quick-to-pay').innerText()).replace(/\s+/g, ' ');
+  check('10% discount shows "To pay after discount ₹900"', toPay.includes('₹900.00'), toPay);
+  await pos.getByRole('button', { name: /^Cash/ }).click();
+  await pos.locator('#paid').fill('1000');
+  await pos.screenshot({ path: path.join(shotDir, '06-pos-discount.png') });
+  await pos.locator('#paid').press('Enter');
+  await pos.getByTestId('last-bill').getByText('Total ₹900.00').waitFor({ timeout: 10000 });
+  const lb = (await pos.getByTestId('last-bill').innerText()).replace(/\s+/g, ' ');
+  check('Discounted bill saved: total ₹900, change ₹100', /Total ₹900\.00/.test(lb) && /Change returned ₹100\.00/.test(lb), lb);
+
+  await admin.getByRole('button', { name: 'Overview', exact: true }).click();
+  const discKpi = admin.getByTestId('kpi-discounts');
+  await discKpi.waitFor();
+  const dk = await discKpi.innerText();
+  check('Dashboard shows discounts given ₹100', dk.includes('₹100.00'), dk);
+
+  // ---- 11. Import existing stock by pasting rows copied from Excel
+  await admin.getByRole('button', { name: 'Inventory', exact: true }).click();
+  await admin.getByRole('button', { name: 'Import existing stock…' }).click();
+  const idlg = admin.getByRole('dialog');
+  await idlg.getByLabel('…or paste rows copied from Excel').fill('Item\tMRP\tQty\tGST %\nBasmati Rice 5kg\t525\t12\t5\nSugar 1kg\t45.50\t30\t0\n');
+  await idlg.getByTestId('import-check').click();
+  const summary = await idlg.getByTestId('import-summary').innerText();
+  check('Stock import check: 2 new products, no problems', summary.includes('2 new') && !summary.includes('problems'), summary.replace(/\s+/g, ' '));
+  await admin.screenshot({ path: path.join(shotDir, '07-import-stock.png') });
+  await idlg.getByTestId('import-apply').click();
+  await idlg.waitFor({ state: 'detached', timeout: 10000 });
+  await admin.getByRole('cell', { name: 'Basmati Rice 5kg' }).waitFor({ timeout: 10000 });
+  const invText = await admin.locator('.page table').first().innerText();
+  check('Imported products appear in Inventory with their stock', /Basmati Rice 5kg[\s\S]*12 pcs/.test(invText) && /Sugar 1kg[\s\S]*30 pcs/.test(invText));
+  await admin.screenshot({ path: path.join(shotDir, '08-inventory-after-import.png') });
+
   check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (e) {

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { bizDate, nowIso, type Db, type Row, DEFAULT_BILLING, DEFAULT_SHOP, DEFAULT_RECEIPT, DEFAULT_SECURITY, type BillingSettings, type ShopSettings, type ReceiptSettings, type SecuritySettings } from './db';
 import { ApiError } from './http';
 import { audit, saleHashPayload, sha256 } from './security';
-import { BillingError, calcBill, financialYear, settlePayments, type LineInput, type PaymentInput, type PaymentKind } from '../shared/billing';
+import { BillingError, calcBill, financialYear, settlePayments, spreadBillDiscount, type LineInput, type PaymentInput, type PaymentKind } from '../shared/billing';
 import { hasPermission, isAdminRole } from '../shared/permissions';
 import type { AuthUser, Device } from './auth';
 import type { ReceiptData } from '../shared/receipt';
@@ -135,6 +135,7 @@ export interface SaleRequest {
   mode: 'quick' | 'itemized';
   amount?: number; // quick mode
   items?: SaleLineRequest[];
+  billDiscount?: number; // amount off the whole bill (paise), both modes
   payments: { method: string; amount: number; tendered?: number; reference?: string }[];
   customer?: { name?: string; phone?: string; gstin?: string };
   interstate?: boolean;
@@ -214,6 +215,18 @@ export function priceSale(db: Db, a: Actor, req: Omit<SaleRequest, 'idempotencyK
     }
 
     const interstate = gst && !!req.interstate;
+    const billDiscount = req.billDiscount === undefined || req.billDiscount === null ? 0 : Number(req.billDiscount);
+    if (!Number.isSafeInteger(billDiscount) || billDiscount < 0) throw new ApiError(400, 'Invalid discount');
+    if (billDiscount > 0) {
+      if (!hasPermission(a.user.role, a.user.permissions, 'pos.discount')) throw new ApiError(403, 'You are not allowed to give discounts');
+      try {
+        const spread = spreadBillDiscount(lines, billDiscount, interstate);
+        spread.forEach((l, i) => { lines[i].discount = l.discount; });
+      } catch (e) {
+        if (e instanceof BillingError) throw new ApiError(400, e.message);
+        throw e;
+      }
+    }
     let bill: ReturnType<typeof calcBill>;
     try {
       // A quick-bill amount is final as typed; rounding applies only to itemised bills.

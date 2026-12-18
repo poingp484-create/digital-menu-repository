@@ -15,6 +15,9 @@ import { buildReport, dashboard, parseRange, REPORT_TYPES } from './reports';
 import { toCsv, toPdf, toPrintableHtml, toXlsx } from './exporters';
 import type { BackupManager } from './backup';
 import { DEFAULT_UPI, validUpiId, type UpiSettings } from '../shared/upi';
+import { importStock } from './stockImport';
+import { readXlsx } from './xlsxRead';
+import { parseDelimited, TEMPLATE_FIELDS, TEMPLATE_HEADINGS } from '../shared/stockImport';
 import { CASHIER_PERMISSIONS, DEFAULT_CASHIER_PERMISSIONS, hasPermission, isAdminRole, type Role } from '../shared/permissions';
 import { parseRupees } from '../shared/money';
 
@@ -358,7 +361,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
 
   router.post('/api/pos/upi-bill', device, pos, (req) => {
     const b = req.body ?? {};
-    return { receipt: upiBill(db(), actor(req), { mode: b.mode, amount: b.amount, items: b.items, customer: b.customer, interstate: b.interstate }) };
+    return { receipt: upiBill(db(), actor(req), { mode: b.mode, amount: b.amount, items: b.items, billDiscount: b.billDiscount, customer: b.customer, interstate: b.interstate }) };
   });
 
   router.get('/api/pos/sales/mine', device, pos, (req) => {
@@ -785,6 +788,40 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       audit(d, { userId: getUser(req).id, ip: req.ip, action: 'product.update', entity: 'product', entityId: f.sku, details: changed });
       return { ok: true };
     });
+  });
+
+  // Existing stock from a spreadsheet: check first (apply=false), then import (apply=true).
+  router.post('/api/admin/products/import', device, admin, (req) => {
+    const b = req.body ?? {};
+    const existing = b.existing === 'set' ? 'set' : 'add';
+    let cells: string[][];
+    if (typeof b.fileBase64 === 'string' && b.fileBase64) {
+      const buf = Buffer.from(b.fileBase64, 'base64');
+      const name = String(b.fileName ?? '').toLowerCase();
+      if (name.endsWith('.xls')) throw new ApiError(400, 'Old Excel files (.xls) cannot be read. In Excel use File → Save As → Excel Workbook (.xlsx), or CSV.');
+      cells = name.endsWith('.xlsx') || buf.subarray(0, 2).toString('latin1') === 'PK' ? readXlsx(buf) : parseDelimited(buf.toString('utf8'));
+    } else if (typeof b.text === 'string' && b.text.trim()) {
+      if (b.text.length > 10_000_000) throw new ApiError(413, 'Too much text');
+      cells = parseDelimited(b.text);
+    } else throw new ApiError(400, 'Choose a file or paste the rows');
+    return importStock(db(), getUser(req), req.ip, cells, { existing, apply: bool(b.apply) });
+  });
+
+  router.get('/api/admin/products/import-template', device, admin, (req) => {
+    const ex = [
+      { name: 'Example: Basmati Rice 5kg', sku: 'RICE5', barcode: '8901234567890', category: 'Grocery', unit: 'bag', sellingPrice: 52500, purchasePrice: 45000, gst: 5, hsn: '1006', includesGst: 'Yes', stock: 12, lowStock: 3 },
+      { name: 'Example: Loose sugar', sku: '', barcode: '', category: 'Grocery', unit: 'kg', sellingPrice: 4500, purchasePrice: 3900, gst: 0, hsn: '', includesGst: 'Yes', stock: 25.5, lowStock: 5 },
+    ];
+    const moneyCols = new Set(['sellingPrice', 'purchasePrice']);
+    const report = {
+      title: 'ShopPOS - existing stock',
+      subtitle: 'One row per product. Keep the column names. Rows starting with "Example:" are not imported - replace them with your products. Only Product name, Selling price and Stock are required.',
+      columns: TEMPLATE_FIELDS.map((f) => ({ key: f, label: TEMPLATE_HEADINGS[f], type: moneyCols.has(f) ? 'money' as const : f === 'stock' || f === 'lowStock' || f === 'gst' ? 'number' as const : 'text' as const })),
+      rows: ex as Record<string, any>[],
+      summary: [],
+    };
+    if (req.query.get('format') === 'csv') return raw('text/csv; charset=utf-8', toCsv(report as any), 'shoppos-stock-template.csv');
+    return raw('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', toXlsx(report as any), 'shoppos-stock-template.xlsx');
   });
 
   router.post('/api/admin/products/:id/adjust', device, admin, (req) => {

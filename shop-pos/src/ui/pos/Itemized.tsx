@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Field, MoneyInput, Modal, errMsg, toast } from '../lib/components';
-import { PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
+import { DiscountField, PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, useBillDiscount, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, usePos } from './context';
 import { LastBill } from './QuickBill';
-import { calcBill, type LineInput } from '../../shared/billing';
+import { calcBill, spreadBillDiscount, type LineInput } from '../../shared/billing';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
 
 interface CartLine {
@@ -68,6 +68,7 @@ export function Itemized({ lastSale }: { lastSale: any }) {
     try { add(await posApi.get(`/api/pos/products/barcode/${encodeURIComponent(code)}`)); } catch (e) { toast(errMsg(e), 'error'); setQ(''); }
   };
 
+  const disc = useBillDiscount();
   const bill = useMemo(() => {
     const inputs: LineInput[] = [];
     for (const l of lines) {
@@ -76,12 +77,17 @@ export function Itemized({ lastSale }: { lastSale: any }) {
       inputs.push({ name: l.name, unitPrice: l.unitPrice, qtyMilli: qty, discount: l.discount, taxRateBp: l.taxRateBp, priceIncludesTax: l.priceIncludesTax });
     }
     if (!inputs.length) return { error: 'Add items to the bill' };
+    let before: number | undefined;
     try {
-      return { result: calcBill(inputs, { interstate: gst && interstate, roundToRupee: boot.billing.roundToRupee }) };
+      const opts = { interstate: gst && interstate, roundToRupee: boot.billing.roundToRupee };
+      // Same calculation as the server: the bill discount is spread over the lines before GST.
+      before = calcBill(inputs, { ...opts, roundToRupee: false }).total;
+      const billDiscount = disc.paise(before);
+      return { result: calcBill(spreadBillDiscount(inputs, billDiscount, opts.interstate), opts), billDiscount, before };
     } catch (e) {
-      return { error: errMsg(e) };
+      return { error: errMsg(e), before };
     }
-  }, [lines, interstate, gst, boot.billing.roundToRupee]);
+  }, [lines, interstate, gst, boot.billing.roundToRupee, disc]);
 
   const total = bill.result?.total ?? null;
 
@@ -92,12 +98,14 @@ export function Itemized({ lastSale }: { lastSale: any }) {
       : { name: l.name, unitPrice: l.unitPrice, qtyMilli: parseQty(l.qtyText), discount: l.discount, taxRateBp: l.taxRateBp, priceIncludesTax: true })),
     customer,
     interstate: gst && interstate,
+    billDiscount: bill.billDiscount || undefined,
   });
 
   const finish = async (payments: PaymentLine[]) => {
     const sale = await submit({ ...billBody(), payments }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, total, boot.upi.printReceiptAfterQrBill) });
     if (sale) {
       setLines([]);
+      disc.reset();
       setCustomer({ name: '', phone: '', gstin: '' });
       setInterstate(false);
       pay.reset();
@@ -191,13 +199,14 @@ export function Itemized({ lastSale }: { lastSale: any }) {
       <div className="pay-side">
         <div className="totals">
           <div><span className="muted">Subtotal</span><span className="num">{r ? formatINR(r.subtotal) : '—'}</span></div>
-          {r && r.discountTotal > 0 && <div><span className="muted">Discount</span><span className="num">−{formatINR(r.discountTotal)}</span></div>}
+          {r && r.discountTotal > 0 && <div data-testid="itemized-discount"><span className="muted">Discount</span><span className="num">−{formatINR(r.discountTotal)}</span></div>}
           {r && r.cgst > 0 && <div><span className="muted">CGST</span><span className="num">{formatINR(r.cgst)}</span></div>}
           {r && r.sgst > 0 && <div><span className="muted">SGST</span><span className="num">{formatINR(r.sgst)}</span></div>}
           {r && r.igst > 0 && <div><span className="muted">IGST</span><span className="num">{formatINR(r.igst)}</span></div>}
           {r && r.roundOff !== 0 && <div><span className="muted">Round off</span><span className="num">{r.roundOff > 0 ? '+' : ''}{formatINR(r.roundOff)}</span></div>}
           <div className="grand"><span>Total</span><span className="num" data-testid="itemized-total">{r ? formatINR(r.total) : '—'}</span></div>
         </div>
+        {can('pos.discount') && lines.length > 0 && <DiscountField d={disc} base={bill.before ?? null} />}
         <PaymentFields total={total} s={pay} paidRef={paidRef} onEnter={complete} onSplit={() => total && setSplit(true)} billBody={() => (bill.error || !total ? null : billBody())} />
         <button className="btn primary complete" disabled={busy || !total} onClick={complete}>{busy ? 'Saving…' : 'Complete sale'}</button>
       </div>

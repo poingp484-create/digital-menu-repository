@@ -145,6 +145,10 @@ export function buildReceiptLines(r: ReceiptData, width: PaperWidth): ReceiptLin
     add(lr('Subtotal', formatAmount(r.subtotal), cols));
     if (r.discountTotal > 0) add(lr('Discount', '-' + formatAmount(r.discountTotal), cols));
   }
+  if (r.mode === 'quick' && r.discountTotal > 0) {
+    add(lr('Bill amount', formatAmount(r.subtotal), cols));
+    add(lr('Discount', '-' + formatAmount(r.discountTotal), cols));
+  }
   if (r.cgst + r.sgst + r.igst > 0) {
     add(lr('Taxable value', formatAmount(r.taxableTotal), cols));
     if (r.cgst) add(lr('CGST', formatAmount(r.cgst), cols));

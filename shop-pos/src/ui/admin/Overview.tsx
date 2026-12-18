@@ -62,7 +62,7 @@ export function Overview() {
         <div className="kpi"><span className="k">Total sales</span><span className="v" data-testid="kpi-sales">{formatINR(c.grossSales)}</span><Delta cur={c.grossSales} prev={p.grossSales} /></div>
         <div className="kpi"><span className="k">Transactions</span><span className="v">{c.bills}</span><Delta cur={c.bills} prev={p.bills} /></div>
         <div className="kpi"><span className="k">Average bill</span><span className="v">{formatINR(c.averageBill)}</span><Delta cur={c.averageBill} prev={p.averageBill} /></div>
-        <div className="kpi"><span className="k">Net sales (after refunds)</span><span className="v">{formatINR(c.netSales)}</span><span className="d">Refunds {formatINR(c.refunds)} ({c.refundCount})</span></div>
+        <div className="kpi"><span className="k">Net sales (after refunds)</span><span className="v">{formatINR(c.netSales)}</span><span className="d">Refunds {formatINR(c.refunds)} ({c.refundCount}) · <span data-testid="kpi-discounts">Discounts given {formatINR(c.discounts ?? 0)}</span></span></div>
         <div className="kpi"><span className="k">Cash collections</span><span className="v" data-testid="kpi-cash">{formatINR(c.cash)}</span><span className="d">Received {formatINR(c.cashReceived)} · change {formatINR(c.changeReturned)}</span></div>
         <div className="kpi"><span className="k">UPI collections</span><span className="v">{formatINR(c.upi)}</span><Delta cur={c.upi} prev={p.upi} /></div>
         <div className="kpi"><span className="k">Card collections</span><span className="v">{formatINR(c.card)}</span><Delta cur={c.card} prev={p.card} /></div>

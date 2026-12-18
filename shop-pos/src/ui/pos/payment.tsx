@@ -42,6 +42,45 @@ export function singlePayment(total: number | null, s: PaymentState): { payments
   return { payments: [{ method: s.method, amount: total, reference: s.reference.trim() || undefined }] };
 }
 
+/** Discount on the whole bill, typed as an amount (₹) or a percentage. */
+export function useBillDiscount() {
+  const [mode, setMode] = useState<'amount' | 'percent'>('amount');
+  const [amount, setAmount] = useState<number | null>(null);
+  const [percent, setPercent] = useState('');
+  const reset = () => { setAmount(null); setPercent(''); };
+  /** Discount in paise for a bill worth `base` paise (percentages are rounded to the nearest paisa). */
+  const paise = (base: number | null): number => {
+    if (mode === 'amount') return amount ?? 0;
+    const p = Number(percent);
+    if (!base || !Number.isFinite(p) || p <= 0) return 0;
+    return Math.round((base * Math.min(p, 100)) / 100);
+  };
+  return { mode, setMode, amount, setAmount, percent, setPercent, reset, paise };
+}
+export type BillDiscountState = ReturnType<typeof useBillDiscount>;
+
+export function DiscountField({ d, base }: { d: BillDiscountState; base: number | null }) {
+  const value = d.paise(base);
+  const tooBig = base !== null && value >= base && value > 0;
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <label className="qlabel" htmlFor="bill-discount">Discount on the bill</label>
+      <div className="row">
+        <div className="seg" role="group" aria-label="Discount type">
+          <button className={d.mode === 'amount' ? 'on' : ''} onClick={() => d.setMode('amount')}>₹</button>
+          <button className={d.mode === 'percent' ? 'on' : ''} onClick={() => d.setMode('percent')}>%</button>
+        </div>
+        {d.mode === 'amount'
+          ? <div className="grow"><MoneyInput id="bill-discount" value={d.amount} onChange={d.setAmount} ariaLabel="Discount on the bill" placeholder="0" /></div>
+          : <input id="bill-discount" className="input grow" inputMode="decimal" aria-label="Discount on the bill" placeholder="0" value={d.percent}
+              onChange={(e) => { if (/^\d{0,3}(\.\d{0,2})?$/.test(e.target.value)) d.setPercent(e.target.value); }} />}
+        {d.mode === 'percent' && value > 0 && <span className="small muted" style={{ whiteSpace: 'nowrap' }}>= {formatINR(value)}</span>}
+      </div>
+      {tooBig && <span className="small" style={{ color: 'var(--red)' }}>The discount must be less than the bill.</span>}
+    </div>
+  );
+}
+
 /** True when the paid receipt should not auto-print because the customer already has the QR bill for this amount. */
 export function skipReceiptAfterQrBill(s: PaymentState, total: number | null, printReceiptAfterQrBill: boolean): boolean {
   return s.kind === 'upi' && total !== null && s.qrBillTotal === total && !printReceiptAfterQrBill;
