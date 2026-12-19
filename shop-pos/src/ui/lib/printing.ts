@@ -2,7 +2,8 @@
 //
 //  ble     – Bluetooth Low Energy printers (GATT write characteristic), via Web Bluetooth.
 //  serial  – Serial/COM port printers. On Windows, a Bluetooth Classic (SPP) printer appears as an
-//            "outgoing COM port" once it is paired in Windows Bluetooth settings; USB-serial printers too.
+//            "outgoing COM port" (or by its Bluetooth address) once it is paired in Windows Bluetooth
+//            settings; USB-serial printers too. Opened only while printing (one connection at a time).
 //  system  – Printers installed in Windows with a driver (Bluetooth or USB), printed as a page.
 //
 // Printing always happens AFTER the sale is saved on the server, so a printer failure can never
@@ -73,7 +74,7 @@ export const BLE_PRINTER_SERVICES = [
 // ---------------------------------------------------------------- live connections
 
 interface BleConn { device: BluetoothDevice; ch: BluetoothRemoteGATTCharacteristic }
-interface SerialConn { port: SerialPort; writer: WritableStreamDefaultWriter<Uint8Array> }
+interface SerialConn { port: SerialPort; writer: WritableStreamDefaultWriter<Uint8Array>; releaseTimer?: ReturnType<typeof setTimeout> }
 
 const ble = new Map<string, BleConn>();
 const serial = new Map<string, SerialConn>();
@@ -94,7 +95,8 @@ export function subscribePrinters(fn: () => void): () => void {
 export function printerStatus(p: PrinterConfig | null): { s: PrinterStatus; msg?: string } {
   if (!p) return { s: 'disconnected', msg: 'No printer set up' };
   if (p.type === 'system') return { s: 'ready', msg: p.systemName };
-  return status.get(p.id) ?? { s: 'disconnected' };
+  // A COM-port printer is connected only while printing (see connectSerial), so until something fails it is "ready".
+  return status.get(p.id) ?? (p.type === 'serial' ? { s: 'ready', msg: 'Connects when printing' } : { s: 'disconnected' });
 }
 
 export function bluetoothSupported(): boolean {
@@ -172,49 +174,103 @@ export async function chooseSerialPort(): Promise<SerialPort> {
   return (navigator as any).serial.requestPort();
 }
 
+/**
+ * A Bluetooth (or USB) serial printer accepts only ONE connection at a time, and the Owner Dashboard and the
+ * Billing window are separate windows. So the port is never held for long: it is opened when printing and
+ * released a few seconds after the last print (enough for the data to reach the printer and for back-to-back
+ * prints to reuse it). Opening is retried, because a Bluetooth printer that has just woken up often refuses the
+ * first attempt.
+ */
+const SERIAL_RELEASE_AFTER_MS = 2500;
+const SERIAL_RELEASE_MAX_MS = 9000;
+// Retries for about 13 seconds: longer than another window can hold the printer after its last print.
+const SERIAL_RETRY_DELAYS_MS = [1000, 1500, 2000, 2500, 3000, 3000];
+const knownPorts = new Map<string, SerialPort>();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function findSerialPort(p: PrinterConfig): Promise<SerialPort> {
+  const known = knownPorts.get(p.id);
+  if (known) return known;
+  const granted: SerialPort[] = await (navigator as any).serial.getPorts();
+  const port = granted.find((x) => matchesSerial(p, x)) ?? (granted.length === 1 && !p.usbVendorId ? granted[0] : undefined);
+  if (port) return port;
+  // The desktop app selects the saved port automatically from the list by its name.
+  bridge?.serial.setPreferred(p.portName ?? null);
+  return (navigator as any).serial.requestPort();
+}
+
 async function connectSerial(p: PrinterConfig, chosen?: SerialPort): Promise<SerialConn> {
   const existing = serial.get(p.id);
   if (existing) return existing;
   setStatus(p.id, 'connecting');
-  let port = chosen;
-  if (!port) {
-    const granted: SerialPort[] = await (navigator as any).serial.getPorts();
-    port = granted.find((x) => matchesSerial(p, x)) ?? (granted.length === 1 && !p.usbVendorId ? granted[0] : undefined);
-  }
-  if (!port) {
-    bridge?.serial.setPreferred(p.portName ?? null);
-    port = await (navigator as any).serial.requestPort();
-  }
-  try {
-    await port!.open({ baudRate: p.baudRate ?? 9600 });
-  } catch (e: any) {
-    if (!/already open/i.test(String(e?.message))) {
-      setStatus(p.id, 'error', e?.message);
-      throw new Error(`Could not open ${p.portName ?? 'the COM port'}: ${e?.message ?? e}. Check the printer is on and paired.`);
+  const port = chosen ?? (await findSerialPort(p));
+  let lastErr: any = null;
+  for (let attempt = 0; attempt <= SERIAL_RETRY_DELAYS_MS.length; attempt++) {
+    try {
+      await port.open({ baudRate: p.baudRate ?? 9600 });
+      lastErr = null;
+      break;
+    } catch (e: any) {
+      if (/already open/i.test(String(e?.message))) { lastErr = null; break; }
+      lastErr = e;
+      if (attempt < SERIAL_RETRY_DELAYS_MS.length) await sleep(SERIAL_RETRY_DELAYS_MS[attempt]);
     }
   }
-  const writer = port!.writable!.getWriter();
-  const conn = { port: port!, writer };
+  if (lastErr) {
+    setStatus(p.id, 'error', lastErr?.message);
+    throw new Error(`Could not connect to the printer (${p.portName ?? 'COM port'}). Check that it is switched on and nearby, `
+      + 'and that it is not connected to a phone or another program (it accepts only one connection at a time). Then press Retry.');
+  }
+  if (!port.writable || port.writable.locked) {
+    setStatus(p.id, 'error', 'Port busy');
+    throw new Error('The printer port is busy in this window. Close and reopen this window, then retry.');
+  }
+  const writer = port.writable.getWriter();
+  const conn: SerialConn = { port, writer };
+  knownPorts.set(p.id, port);
   serial.set(p.id, conn);
-  port!.addEventListener('disconnect', () => {
-    serial.delete(p.id);
-    setStatus(p.id, 'disconnected', 'Printer disconnected');
-  });
+  if (!(port as any).__shopposListener) {
+    (port as any).__shopposListener = true;
+    port.addEventListener('disconnect', () => {
+      const c = serial.get(p.id);
+      if (c?.port === port) serial.delete(p.id);
+      setStatus(p.id, 'disconnected', 'Printer disconnected');
+    });
+  }
   setStatus(p.id, 'connected');
   return conn;
 }
 
+/** Closes the port so another window (or program) can use the printer. */
+async function releaseSerial(id: string, conn: SerialConn, nextStatus: PrinterStatus = 'ready'): Promise<void> {
+  if (conn.releaseTimer) clearTimeout(conn.releaseTimer);
+  if (serial.get(id) === conn) serial.delete(id);
+  // Close the writer first (waits until everything written has been handed over), then unlock and close the
+  // port: Web Serial refuses to close a port whose stream is still locked, and closing it would drop unsent data.
+  try { await conn.writer.close(); } catch { /* already closed or lost */ }
+  try { conn.writer.releaseLock(); } catch { /* ignore */ }
+  try { await conn.port.close(); } catch { /* ignore */ }
+  setStatus(id, nextStatus, nextStatus === 'ready' ? 'Connects when printing' : undefined);
+}
+
+function scheduleRelease(id: string, conn: SerialConn, bytes = 0) {
+  if (conn.releaseTimer) clearTimeout(conn.releaseTimer);
+  // A big job (a QR code is ~10 KB) takes a few seconds to travel over Bluetooth and print: wait longer so nothing is cut off.
+  const ms = Math.min(SERIAL_RELEASE_MAX_MS, SERIAL_RELEASE_AFTER_MS + Math.ceil(bytes / 4));
+  conn.releaseTimer = setTimeout(() => { void releaseSerial(id, conn); }, ms);
+}
+
 async function writeSerial(p: PrinterConfig, data: Uint8Array): Promise<void> {
   const conn = await connectSerial(p);
+  if (conn.releaseTimer) clearTimeout(conn.releaseTimer);
   try {
     await conn.writer.write(data);
   } catch (e: any) {
-    // The port was lost (printer switched off / out of range): drop it so the next attempt reconnects.
-    try { conn.writer.releaseLock(); await conn.port.close(); } catch { /* ignore */ }
-    serial.delete(p.id);
-    setStatus(p.id, 'error', e?.message);
+    // The link was lost (printer switched off / out of range / asleep): close it so the next attempt reconnects.
+    await releaseSerial(p.id, conn, 'error');
     throw new Error('The printer stopped responding. Check it is switched on and in range, then retry.');
   }
+  scheduleRelease(p.id, conn, data.length);
 }
 
 async function printSystem(p: PrinterConfig, lines: ReceiptLine[]): Promise<void> {
@@ -243,17 +299,14 @@ async function printSystem(p: PrinterConfig, lines: ReceiptLine[]): Promise<void
 /** Connects (or reconnects) a configured printer. Call from a click so the browser allows device access. */
 export async function connectPrinter(p: PrinterConfig): Promise<void> {
   if (p.type === 'ble') await connectBle(p);
-  else if (p.type === 'serial') await connectSerial(p);
+  else if (p.type === 'serial') { const c = await connectSerial(p); scheduleRelease(p.id, c); }
 }
 
 export async function disconnectPrinter(p: PrinterConfig): Promise<void> {
   const b = ble.get(p.id);
   if (b) { b.device.gatt?.disconnect(); ble.delete(p.id); }
   const s = serial.get(p.id);
-  if (s) {
-    try { s.writer.releaseLock(); await s.port.close(); } catch { /* ignore */ }
-    serial.delete(p.id);
-  }
+  if (s) await releaseSerial(p.id, s, 'disconnected');
   setStatus(p.id, 'disconnected');
 }
 
@@ -264,7 +317,9 @@ export async function attachBle(p: PrinterConfig, dev: BluetoothDevice): Promise
 }
 export async function attachSerial(p: PrinterConfig, port: SerialPort): Promise<void> {
   await disconnectPrinter(p);
-  await connectSerial(p, port);
+  knownPorts.delete(p.id);
+  const c = await connectSerial(p, port);
+  scheduleRelease(p.id, c);
 }
 
 export async function printLines(p: PrinterConfig, lines: ReceiptLine[]): Promise<void> {

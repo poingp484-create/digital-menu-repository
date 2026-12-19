@@ -18,6 +18,8 @@ Tip: do the tests on a fresh install, then restore a clean backup (or reinstall 
 ## 2. Bluetooth printer — paired in Windows (COM port)
 - [ ] Pair the printer in Windows; its outgoing COM port is listed.
 - [ ] In ShopPOS, *Choose COM port…* lists the port; **Test print** prints the test page (shop name, both character rows, ₹ shown as "Rs.").
+- [ ] **Test print in the Owner Dashboard (Settings → Printer), then within a few seconds make a bill in the
+      Billing window**: the bill prints (it may take a few seconds while the dashboard lets go of the printer).
 - [ ] A real bill prints automatically with correct layout on **58 mm** (32 columns) and/or **80 mm** (48 columns).
 - [ ] Long item names wrap correctly; totals line up on the right.
 - [ ] Paper cut works (printers with a cutter) or is harmless (without).

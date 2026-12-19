@@ -14,7 +14,7 @@ npm run test:electron  # real desktop apps (on Linux: xvfb-run -a npm run test:e
 ```
 The GitHub Actions workflow **ShopPOS Windows build** runs all of these on Windows (windows‑latest) and then builds the installers.
 
-## 1. Unit and API tests — 155 tests (`tests/unit`, `tests/api`)
+## 1. Unit and API tests — 159 tests (`tests/unit`, `tests/api`)
 Each API test starts a real server on a free port with an empty database in a temporary folder and talks to it over HTTP.
 
 | Area | What is proved |
@@ -36,10 +36,11 @@ Each API test starts a real server on a free port with an empty database in a te
 | Stock import | Excel (.xlsx, including files with shared strings and the ShopPOS template), CSV (quotes, commas, semicolons) and rows pasted from Excel (tabs, title rows); familiar headings (Item, MRP, Qty, GST %…); per‑row problems explained; check saves nothing; any problem blocks the import; new products get opening stock and auto SKU; existing products: add or replace stock, with stock history and audit log; cashier refused. |
 | Product list without prices | A list of SKU + name only (with empty price/stock columns, `7"` and `–` in names) imports: products created with SKU kept ("01"), price 0, stock 0; importing it again changes nothing; such a product **cannot be billed** (refused by the server); cashier cannot fill in prices; **Fill in prices & stock** saves cost, selling price and stock separately, first stock as opening stock and later as an adjustment, with audit log; refuses price 0, negative stock, an empty request and deleted products; once priced the product bills normally and stock goes down. |
 | Deleting products | Cashier refused; deleted product leaves Inventory, POS search, barcode scan, new bills, purchases, edits and the stock report; the old bill, stock history and integrity check are unchanged; stock‑movement report still names it; SKU and barcode reusable; restore refused with a clear message while they are reused, then brings it back with SKU, barcode and stock; audit log. **Upgrade:** a database from the previous version gets the new columns on start, after an automatic pre‑migration backup, with all data kept. |
+| Bluetooth / COM printer connection | With a simulated printer that, like a real Bluetooth printer, accepts only one connection: a test print in the Owner Dashboard window followed by a bill in the separate Billing window prints both (this failed before the fix with "Failed to open serial port", the error seen in the shop); back‑to‑back bills reuse the connection; the printer is released a few seconds after printing; a printer that refuses the first tries still prints; a printer held by a phone gives a clear message and prints on Retry once free. |
 | UPI QR | Standard `upi://pay` link with the exact amount; invalid UPI IDs refused. The QR **image sent to the printer** (ESC/POS raster, 58 mm and 80 mm) is rebuilt from the bytes and **decoded with a QR reader (jsQR)** back to the exact link. Bill before payment: says PAYMENT DUE, no bill number, no "paid" lines, fits the paper. Server: QR bill refused until the UPI ID is set; only the owner can set it (administrator and cashier refused); QR bill saves **no** sale and is audit‑logged; its total equals the sale recorded afterwards; same discount rules as a sale; can be switched off. |
 
 Results:
-- Linux (Node 22): **155 passed, 0 failed** (after adding product lists without prices).
+- Linux (Node 22): **159 passed, 0 failed** (after the Bluetooth printer connection fix).
 - Earlier, before UPI QR, Linux **97 passed**.
 - **Windows** (GitHub Actions `windows-latest`, run 49523593038): **97 passed, 0 failed**. (The very first Windows run
   failed 12 export tests only because they used the Linux `unzip` tool; they now verify Excel files with a built‑in checker.)
