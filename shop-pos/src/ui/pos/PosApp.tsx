@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PosContext, posApi, printSale, type Bootstrap } from './context';
 import { Brand, Modal, Spinner, Toasts, errMsg, toast } from '../lib/components';
 import { DeviceChoosers, PrinterSetup, StatusDot, statusLabel, usePrinters } from '../lib/PrinterSetup';
-import { connectPrinter, defaultPrinter, printerStatus } from '../lib/printing';
+import { connectPrinter, defaultPrinter, keepPrinterConnected, printerStatus } from '../lib/printing';
 import { hasPermission, isAdminRole, type Permission, type Role } from '../../shared/permissions';
 import { QuickBill } from './QuickBill';
 import { Itemized } from './Itemized';
@@ -165,6 +165,12 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
   const [refundSale, setRefundSale] = useState<any>(null);
   const printers = usePrinters();
   const printer = defaultPrinter();
+  // Billing keeps its receipt printer connected (connects on start, reconnects by itself if the link drops).
+  const printerKey = printer ? JSON.stringify(printer) : '';
+  useEffect(() => {
+    keepPrinterConnected(printer);
+    return () => keepPrinterConnected(null);
+  }, [printerKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const role = boot.user.role as Role;
   const can = (p: string) => hasPermission(role, boot.user.permissions, p as Permission);
 

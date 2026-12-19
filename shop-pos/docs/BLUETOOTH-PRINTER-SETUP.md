@@ -43,11 +43,13 @@ Receipts are printed silently without a dialog.
 The printer pill shows *Connected*, *Ready*, *Connecting*, *Disconnected* or *Error*. Click it (or press **F8**) to
 reconnect. ShopPOS reconnects to the saved printer by itself; if the printer was off, turn it on and press F8.
 
-A Bluetooth printer accepts **only one connection at a time**. The Owner Dashboard and the Billing window are separate
-windows, so a COM‑port printer is connected only while printing and released a few seconds after the last print
-(the pill then shows *Ready*). If the other window is still using it, ShopPOS keeps trying for about 13 seconds.
-Reconnecting needs no click: after a restart, or when the printer has gone to sleep, the next bill reconnects to the
-saved printer by itself (by its saved port name; it never prints to another port).
+The **Billing** window connects to the printer as soon as it opens and **stays connected**. If the printer drops the
+link (switched off, asleep, out of range), Billing reconnects by itself (after 3 s, 10 s, 30 s, then every minute) —
+no click needed, and only to the saved printer (by its port name; never another port).
+
+A Bluetooth printer accepts **only one connection at a time**. If you do a *Test print* in the Owner Dashboard, the
+Dashboard asks Billing to hand the printer over, prints, and keeps it; the next bill asks for it back the same way
+(takes about a second). Billing never grabs it back on its own while the Dashboard has it.
 
 **A failed print never loses the sale.** The bill is already saved on the server before printing starts. A message
 with *Retry* appears; you can also print it later from the last bill or *My bills*.

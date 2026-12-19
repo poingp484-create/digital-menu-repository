@@ -25,7 +25,8 @@ Tip: do the tests on a fresh install, then restore a clean backup (or reinstall 
 - [ ] Paper cut works (printers with a cutter) or is harmless (without).
 - [ ] Turn the printer **off**, make a bill: the bill is saved, an error with *Retry* appears; turn it on, press F8 / Retry → prints.
 - [ ] Restart ShopPOS: the printer is remembered, and the **first bill prints without pressing Connect**.
-- [ ] Leave the printer idle until it sleeps / switch it off and on: the next bill prints without pressing Connect.
+- [ ] Leave Billing open for 30 minutes without bills: the printer pill still shows *Connected*.
+- [ ] Switch the printer off and on: the pill shows *Not connected*, then *Connected* again by itself within a minute.
 - [ ] Reprint from *My bills*: marked **DUPLICATE**; blocked for a cashier without the reprint permission.
 - [ ] The **test page** ends with a QR code: scan it with a phone camera; it must read "ShopPOS printer test - QR code OK".
 - [ ] **UPI QR bill**: set the UPI ID, make a ₹1 bill, choose UPI → *Print bill with UPI QR*. Scan the printed QR with

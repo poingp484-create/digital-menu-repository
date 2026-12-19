@@ -59,6 +59,20 @@ try {
   check('Web Bluetooth and Web Serial are available in the secure app page', apis.bt && apis.serial && apis.secure, JSON.stringify(apis));
   const bad = await admin.evaluate(() => window.shoppos.printers.printHtml('No Such Printer', '<p>x</p>', 80, 100));
   check('Printing to a missing printer reports failure (no fake success)', bad.ok === false, bad.error ?? '');
+  // The Owner Dashboard and Billing windows hand the printer over to each other through a BroadcastChannel.
+  const posWinP = serverApp.waitForEvent('window');
+  await admin.evaluate(() => window.shoppos.server.openPos());
+  const posWin = await posWinP;
+  await posWin.waitForLoadState('domcontentloaded');
+  await admin.evaluate(() => { window.__bc = new BroadcastChannel('shoppos-printer-test'); window.__bc.onmessage = (e) => window.__bc.postMessage('pong:' + e.data); });
+  const pong = await posWin.evaluate(() => new Promise((res) => {
+    const c = new BroadcastChannel('shoppos-printer-test');
+    c.onmessage = (e) => res(e.data);
+    c.postMessage('ping');
+    setTimeout(() => res('no answer'), 5000);
+  }));
+  check('Billing and Owner Dashboard windows can talk to each other (printer hand-over)', pong === 'pong:ping', String(pong));
+  await posWin.close();
   // Re-acquiring the saved COM-port printer without a click. Both requests start from a timer 6 s later, after any
   // user activation from the test tool has expired: a plain request must be refused (proves there is no activation),
   // while the desktop app's serial:acquire must reach the port chooser (runs as a user action). The port name does
