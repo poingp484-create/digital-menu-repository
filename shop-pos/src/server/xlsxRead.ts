@@ -1,4 +1,4 @@
-// Reads the first worksheet of an Excel .xlsx file into rows of text cells.
+// Reads the worksheets of an Excel .xlsx file into rows of text cells.
 // An .xlsx file is a ZIP archive of XML files; only Node's built-in zlib is used.
 import zlib from 'node:zlib';
 import { ApiError } from './http';
@@ -76,24 +76,36 @@ function numText(v: string): string {
   return String(Math.round(n * 1000) / 1000);
 }
 
+/** First worksheet only. */
 export function readXlsx(buf: Buffer, maxRows = 20_000): string[][] {
+  return readXlsxSheets(buf, maxRows)[0].rows;
+}
+
+/** Every worksheet (in the order shown in Excel), with its name, e.g. a product list split over "Page 1", "Page 2"… */
+export function readXlsxSheets(buf: Buffer, maxRows = 20_000): { name: string; rows: string[][] }[] {
   const files = unzip(buf);
-  // First sheet in workbook order.
-  let sheetPath = 'xl/worksheets/sheet1.xml';
-  const wb = files.get('xl/workbook.xml')?.toString('utf8');
-  const rels = files.get('xl/_rels/workbook.xml.rels')?.toString('utf8');
-  const rid = wb ? /<sheet\b[^>]*\br:id="([^"]+)"/.exec(wb)?.[1] : undefined;
-  if (rid && rels) {
-    const rel = new RegExp(`<Relationship\\b[^>]*\\bId="${rid.replace(/[^\w]/g, '')}"[^>]*>`).exec(rels)?.[0];
-    const target = rel ? /\bTarget="([^"]+)"/.exec(rel)?.[1] : undefined;
-    if (target) sheetPath = target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '');
-  }
-  const sheet = files.get(sheetPath)?.toString('utf8') ?? [...files.entries()].find(([n]) => n.startsWith('xl/worksheets/'))?.[1].toString('utf8');
-  if (!sheet) throw new ApiError(400, 'No worksheet found in the Excel file');
+  const wb = files.get('xl/workbook.xml')?.toString('utf8') ?? '';
+  const rels = files.get('xl/_rels/workbook.xml.rels')?.toString('utf8') ?? '';
   const shared: string[] = [];
   const ss = files.get('xl/sharedStrings.xml')?.toString('utf8');
   if (ss) for (const m of ss.matchAll(/<si>([\s\S]*?)<\/si>/g)) shared.push(texts(m[1]));
+  const paths: { name: string; path: string }[] = [];
+  for (const m of wb.matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    const name = xmlText(/\bname="([^"]*)"/.exec(m[1])?.[1] ?? '');
+    const rid = /\br:id="([^"]+)"/.exec(m[1])?.[1];
+    const rel = rid ? new RegExp(`<Relationship\\b[^>]*\\bId="${rid.replace(/[^\w]/g, '')}"[^>]*>`).exec(rels)?.[0] : undefined;
+    const target = rel ? /\bTarget="([^"]+)"/.exec(rel)?.[1] : undefined;
+    if (target) paths.push({ name, path: target.startsWith('/') ? target.slice(1) : 'xl/' + target.replace(/^\.\//, '') });
+  }
+  if (!paths.length) {
+    for (const n of [...files.keys()].filter((n) => n.startsWith('xl/worksheets/')).sort()) paths.push({ name: n.replace(/^.*\/|\.xml$/g, ''), path: n });
+  }
+  const out = paths.filter((p) => files.has(p.path)).map((p) => ({ name: p.name, rows: readSheetRows(files.get(p.path)!.toString('utf8'), shared, maxRows) }));
+  if (!out.length) throw new ApiError(400, 'No worksheet found in the Excel file');
+  return out;
+}
 
+function readSheetRows(sheet: string, shared: string[], maxRows: number): string[][] {
   const rows: string[][] = [];
   for (const rm of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
     const rnum = Number(/\br="(\d+)"/.exec(rm[1])?.[1] ?? rows.length + 1);

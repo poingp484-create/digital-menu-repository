@@ -61,6 +61,10 @@ approved item refunds return it.
    Only **Product name** is required. A plain product list (SKU + name, no prices yet) imports too: those products
    are created with **no price** and 0 stock, shown as **Not set**, and billing refuses them until a price is set.
 2. Choose the file (Excel .xlsx or CSV), or select the rows in Excel including the heading row, copy and paste.
+   An Excel file with **several sheets** (e.g. "Page 1", "Page 2"…) is read completely; each sheet needs its heading
+   row. Sheets without product headings (notes) are skipped and listed. The check shows the sheet and row of each product.
+   Products may share a **name** (sizes or kinds at different prices, e.g. *Birthday cap* ₹30 and ₹40) as long as each
+   has its **own SKU**; billing search then lists them by price with their SKU.
 3. Choose what happens to products already in ShopPOS (matched by SKU, then barcode, then exact name):
    **add the quantity** to their stock, or **replace** their stock with the counted quantity. Their prices are not changed.
 4. Press **Check**. Every row shows what will happen, and any problem is explained (missing price, wrong number,

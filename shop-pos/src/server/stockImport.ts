@@ -21,6 +21,8 @@ export interface ImportResultRow {
   currentMilli: number | null;
   newMilli: number | null;
   message: string;
+  /** Where the row is, e.g. "Row 5" or "Page 2, row 5" for a file with several sheets. */
+  where: string;
   /** A new product created without a selling price: it cannot be billed until the price is set. */
   noPrice?: boolean;
 }
@@ -33,26 +35,53 @@ export interface ImportResult {
   /** New products that will have no selling price yet. */
   noPrice: number;
   ignoredHeadings: string[];
+  /** Sheets that were not read (no product headings), with the reason. */
+  skippedSheets: string[];
   error?: string;
+}
+
+export interface SheetCells { name: string; cells: string[][] }
+
+/** Reads every sheet that has product headings; a list split over several sheets ("Page 1", "Page 2"…) is one import. */
+function readSheets(sheets: SheetCells[]) {
+  const rows: (StockRow & { where: string })[] = [];
+  const ignored = new Set<string>();
+  const skippedSheets: string[] = [];
+  let firstError: string | undefined;
+  const many = sheets.filter((s) => s.cells.some((r) => r.some((c) => String(c ?? '').trim()))).length > 1;
+  for (const s of sheets) {
+    if (!s.cells.some((r) => r.some((c) => String(c ?? '').trim()))) continue; // empty sheet
+    const r = readStockSheet(s.cells);
+    if (r.error) {
+      firstError ??= many ? `Sheet "${s.name}": ${r.error}` : r.error;
+      skippedSheets.push(`${s.name}: ${r.error}`);
+      continue;
+    }
+    for (const x of r.rows) rows.push({ ...x, where: many ? `${s.name}, row ${x.line}` : `Row ${x.line}` });
+    r.ignoredHeadings.forEach((h) => ignored.add(h));
+  }
+  return { rows, ignoredHeadings: [...ignored], skippedSheets, error: rows.length ? undefined : firstError };
 }
 
 const MAX_ROWS = 5000;
 
-export function importStock(db: Db, user: { id: number }, ip: string, cells: string[][], opts: { existing: ExistingMode; apply: boolean }): ImportResult {
-  const sheet = readStockSheet(cells);
+export function importStock(db: Db, user: { id: number }, ip: string, input: string[][] | SheetCells[], opts: { existing: ExistingMode; apply: boolean }): ImportResult {
+  const sheets: SheetCells[] = input.length && !Array.isArray((input as any[])[0]) ? (input as SheetCells[]) : [{ name: '', cells: input as string[][] }];
+  const sheet = readSheets(sheets);
   const counts = { create: 0, add: 0, set: 0, unchanged: 0, skip: 0, error: 0 };
   const noPrice = 0;
-  if (sheet.error) return { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, error: sheet.error };
-  if (sheet.rows.length === 0) return { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, error: 'There are no product rows under the headings.' };
-  if (sheet.rows.length > MAX_ROWS) return { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, error: `At most ${MAX_ROWS} products can be imported at once. Split the file.` };
+  const empty = { ok: false, applied: false, rows: [], counts, noPrice, ignoredHeadings: sheet.ignoredHeadings, skippedSheets: sheet.skippedSheets };
+  if (sheet.error) return { ...empty, error: sheet.error };
+  if (sheet.rows.length === 0) return { ...empty, error: 'There are no product rows under the headings.' };
+  if (sheet.rows.length > MAX_ROWS) return { ...empty, error: `At most ${MAX_ROWS} products can be imported at once. Split the file.` };
 
   const plan: { r: StockRow; res: ImportResultRow; product: Row | null }[] = [];
-  const seen = new Map<number | string, number>(); // product id or new key -> line
+  const seen = new Map<number | string, { where: string; sku: string }>(); // product id or new name -> first row
   const newSkus = new Set<string>();
   const newBarcodes = new Set<string>();
 
   for (const r of sheet.rows) {
-    const res: ImportResultRow = { line: r.line, name: r.name, sku: r.sku, action: 'error', currentMilli: null, newMilli: null, message: '' };
+    const res: ImportResultRow = { line: r.line, where: r.where, name: r.name, sku: r.sku, action: 'error', currentMilli: null, newMilli: null, message: '' };
     plan.push({ r, res, product: null });
     if (r.example) { res.action = 'skip'; res.message = 'Example row from the template (not imported)'; continue; }
     const errs = [...r.errors];
@@ -67,8 +96,8 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
     }
     if (p) {
       const key = p.id as number;
-      if (seen.has(key)) errs.push(`Same product as row ${seen.get(key)}`);
-      else seen.set(key, r.line);
+      if (seen.has(key)) errs.push(`Same product as ${seen.get(key)!.where.toLowerCase().startsWith('row') ? seen.get(key)!.where.toLowerCase() : seen.get(key)!.where}`);
+      else seen.set(key, { where: r.where, sku: r.sku });
       if (r.barcode && p.barcode && r.barcode !== p.barcode) errs.push(`Barcode differs from the saved product (${p.barcode})`);
       if (!p.track_stock) errs.push('Stock tracking is off for this product (turn it on in Edit first)');
       res.sku = p.sku;
@@ -83,9 +112,16 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
         res.message = res.action === 'unchanged' ? 'Already has this stock' : opts.existing === 'add' ? 'Existing product: stock added (prices not changed)' : 'Existing product: stock replaced with the counted quantity (prices not changed)';
       }
     } else {
+      // Products with the same name but their own SKU are kept apart (sizes / kinds at different prices, e.g.
+      // "Birthday cap" at 30 and at 40). Without SKUs they cannot be told apart, so that stays a problem.
       const nameKey = 'name:' + r.name.toLowerCase();
-      if (seen.has(nameKey)) errs.push(`Same product name as row ${seen.get(nameKey)}`);
-      else seen.set(nameKey, r.line);
+      const first = seen.get(nameKey);
+      let sameName = '';
+      if (first) {
+        const at = first.where.toLowerCase().startsWith('row') ? first.where.toLowerCase() : first.where;
+        if (!r.sku || !first.sku) errs.push(`Same product name as ${at}; give each its own SKU to keep them as separate products`);
+        else sameName = ` - same name as SKU ${first.sku}, kept as a separate product`;
+      } else seen.set(nameKey, { where: r.where, sku: r.sku });
       if (r.sku) {
         if (newSkus.has(r.sku.toLowerCase())) errs.push('SKU used twice in the file');
         newSkus.add(r.sku.toLowerCase());
@@ -99,7 +135,7 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
       if (errs.length === 0) {
         res.action = 'create';
         const missing = [r.sellingPrice === null ? 'selling price' : '', r.stockMilli === null ? 'stock' : ''].filter(Boolean);
-        res.message = missing.length ? `New product (${missing.join(' and ')} not given yet, fill in later)` : 'New product';
+        res.message = (missing.length ? `New product (${missing.join(' and ')} not given yet, fill in later)` : 'New product') + sameName;
         if (r.sellingPrice === null) res.noPrice = true;
       }
     }
@@ -108,7 +144,7 @@ export function importStock(db: Db, user: { id: number }, ip: string, cells: str
   }
   for (const { res } of plan) counts[res.action]++;
   const ok = counts.error === 0 && counts.create + counts.add + counts.set + counts.unchanged > 0;
-  const base = { ok, rows: plan.map((x) => x.res), counts, noPrice: plan.filter((x) => x.res.noPrice).length, ignoredHeadings: sheet.ignoredHeadings };
+  const base = { ok, rows: plan.map((x) => x.res), counts, noPrice: plan.filter((x) => x.res.noPrice).length, ignoredHeadings: sheet.ignoredHeadings, skippedSheets: sheet.skippedSheets };
   if (!opts.apply) return { ...base, applied: false };
   if (!ok) throw new ApiError(400, counts.error ? `Fix the ${counts.error} row(s) with problems first; nothing was imported.` : 'Nothing to import');
 

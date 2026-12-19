@@ -16,7 +16,7 @@ import { toCsv, toPdf, toPrintableHtml, toXlsx } from './exporters';
 import type { BackupManager } from './backup';
 import { DEFAULT_UPI, validUpiId, type UpiSettings } from '../shared/upi';
 import { importStock } from './stockImport';
-import { readXlsx } from './xlsxRead';
+import { readXlsxSheets } from './xlsxRead';
 import { parseDelimited, TEMPLATE_FIELDS, TEMPLATE_HEADINGS } from '../shared/stockImport';
 import { CASHIER_PERMISSIONS, DEFAULT_CASHIER_PERMISSIONS, hasPermission, isAdminRole, type Role } from '../shared/permissions';
 import { parseRupees } from '../shared/money';
@@ -342,7 +342,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     return d.all(
       `SELECT ${productCols(withStock)} FROM products p LEFT JOIN categories c ON c.id = p.category_id
         WHERE p.active = 1 AND (?1 = '' OR p.name LIKE ?2 ESCAPE '\\' OR p.sku LIKE ?2 ESCAPE '\\' OR p.barcode = ?1)
-        ORDER BY CASE WHEN p.barcode = ?1 OR p.sku = ?1 THEN 0 ELSE 1 END, p.name LIMIT 50`, q, like);
+        ORDER BY CASE WHEN p.barcode = ?1 OR p.sku = ?1 THEN 0 ELSE 1 END, p.name, p.selling_price, p.sku LIMIT 50`, q, like);
   });
 
   router.get('/api/pos/products/barcode/:code', device, pos, (req) => {
@@ -798,15 +798,17 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
   router.post('/api/admin/products/import', device, admin, (req) => {
     const b = req.body ?? {};
     const existing = b.existing === 'set' ? 'set' : 'add';
-    let cells: string[][];
+    let cells: { name: string; cells: string[][] }[];
     if (typeof b.fileBase64 === 'string' && b.fileBase64) {
       const buf = Buffer.from(b.fileBase64, 'base64');
       const name = String(b.fileName ?? '').toLowerCase();
       if (name.endsWith('.xls')) throw new ApiError(400, 'Old Excel files (.xls) cannot be read. In Excel use File → Save As → Excel Workbook (.xlsx), or CSV.');
-      cells = name.endsWith('.xlsx') || buf.subarray(0, 2).toString('latin1') === 'PK' ? readXlsx(buf) : parseDelimited(buf.toString('utf8'));
+      cells = name.endsWith('.xlsx') || buf.subarray(0, 2).toString('latin1') === 'PK'
+        ? readXlsxSheets(buf).map((s) => ({ name: s.name, cells: s.rows }))
+        : [{ name: '', cells: parseDelimited(buf.toString('utf8')) }];
     } else if (typeof b.text === 'string' && b.text.trim()) {
       if (b.text.length > 10_000_000) throw new ApiError(413, 'Too much text');
-      cells = parseDelimited(b.text);
+      cells = [{ name: '', cells: parseDelimited(b.text) }];
     } else throw new ApiError(400, 'Choose a file or paste the rows');
     return importStock(db(), getUser(req), req.ip, cells, { existing, apply: bool(b.apply) });
   });

@@ -14,12 +14,12 @@ export const FIELD_HEADINGS: Record<ImportField, string[]> = {
   barcode: ['barcode', 'bar code', 'ean', 'upc'],
   category: ['category', 'group', 'department'],
   unit: ['unit', 'uom', 'units'],
-  sellingPrice: ['selling price', 'price', 'sale price', 'mrp', 'rate', 'selling rate', 'sp'],
-  purchasePrice: ['purchase price', 'cost', 'cost price', 'buying price', 'purchase rate', 'cp'],
+  sellingPrice: ['selling price', 'price', 'sale price', 'mrp', 'rate', 'selling rate', 'sp', 'selling price rs', 'price rs', 'mrp rs'],
+  purchasePrice: ['purchase price', 'cost', 'cost price', 'buying price', 'purchase rate', 'cp', 'cost price rs', 'purchase price rs'],
   gst: ['gst', 'gst rate', 'tax', 'tax rate', 'gst percent'],
   hsn: ['hsn', 'hsn code', 'hsn sac', 'sac'],
   includesGst: ['price includes gst', 'includes gst', 'inclusive of gst', 'incl gst', 'tax inclusive'],
-  stock: ['stock', 'quantity', 'qty', 'current stock', 'opening stock', 'closing stock', 'stock qty', 'quantity in stock', 'in stock'],
+  stock: ['stock', 'quantity', 'qty', 'current stock', 'opening stock', 'closing stock', 'stock qty', 'quantity in stock', 'in stock', 'stock amount', 'stock quantity', 'available stock', 'qty in stock', 'stock in hand', 'available qty'],
   lowStock: ['low stock alert', 'low stock', 'reorder level', 'min stock', 'minimum stock', 'reorder qty'],
 };
 

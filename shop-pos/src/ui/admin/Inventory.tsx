@@ -236,12 +236,13 @@ function ImportStock({ onClose, onDone }: { onClose: () => void; onDone: () => v
             {c.error > 0 && <span className="badge red">{c.error} with problems — fix them in the file and check again</span>}
             {check.ignoredHeadings.length > 0 && <span className="small muted">Columns not used: {check.ignoredHeadings.join(', ')}</span>}
           </div>
+          {check.skippedSheets?.length > 0 && <div className="alert warn small">Sheets not read (no product headings): {check.skippedSheets.join(' · ')}</div>}
           <div className="table-wrap" style={{ maxHeight: 300, border: '1px solid var(--line)', borderRadius: 8 }}>
             <table className="t">
               <thead><tr><th>Row</th><th>Product</th><th>SKU</th><th className="num">Stock now</th><th className="num">After import</th><th>What happens</th></tr></thead>
-              <tbody>{check.rows.map((r: any) => (
-                <tr key={r.line}>
-                  <td className="small muted">{r.line}</td><td>{r.name}</td><td className="mono small">{r.sku || <span className="faint">auto</span>}</td>
+              <tbody>{check.rows.map((r: any, i: number) => (
+                <tr key={i}>
+                  <td className="small muted" style={{ whiteSpace: 'nowrap' }}>{r.where ?? r.line}</td><td>{r.name}</td><td className="mono small">{r.sku || <span className="faint">auto</span>}</td>
                   <td className="num">{r.currentMilli === null ? '—' : formatQty(r.currentMilli)}</td>
                   <td className="num">{r.newMilli === null ? '—' : formatQty(r.newMilli)}</td>
                   <td><span className={`badge ${ACTION[r.action][1]}`}>{ACTION[r.action][0]}</span> <span className="small" style={{ color: r.action === 'error' ? 'var(--red)' : 'var(--muted)' }}>{r.message}</span></td>
