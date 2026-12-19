@@ -348,7 +348,7 @@ export function upiBill(db: Db, a: Actor, req: Omit<SaleRequest, 'idempotencyKey
   const rc = db.getSetting<ReceiptSettings>('receipt', DEFAULT_RECEIPT);
   const reg = db.get('SELECT name FROM registers WHERE id = ?', a.device.registerId);
   const customer = req.customer ?? {};
-  const url = upiPayUrl({ upiId: upi.upiId, payeeName: upi.payeeName || shop.name, amount: bill.total, note: shop.name });
+  const url = upiPayUrl({ upiId: upi.upiId, payeeName: upi.payeeName || shop.name, amount: bill.total });
   audit(db, { ...auditBase(a), action: 'bill.upi_qr_printed', entity: 'bill', details: { total: bill.total, mode: req.mode } });
   return {
     shop: { name: shop.name, address: shop.address, phone: shop.phone, gstin: gst ? shop.gstin : '', header: rc.header, footer: rc.footer },

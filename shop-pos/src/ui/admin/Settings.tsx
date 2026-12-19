@@ -110,7 +110,7 @@ function UpiTab({ v, shopName, reload }: { v: any; shopName: string; reload: () 
   const [f, setF] = useState(v);
   const owner = user.role === 'owner';
   const ok = validUpiId(f.upiId);
-  const sample = ok ? upiPayUrl({ upiId: f.upiId, payeeName: f.payeeName || shopName, amount: 100, note: shopName }) : null;
+  const sample = ok ? upiPayUrl({ upiId: f.upiId, payeeName: f.payeeName || shopName, amount: 100 }) : null;
   return (
     <div className="two" style={{ maxWidth: 1100 }}>
       <div className="panel panel-b col" style={{ gap: 14 }}>

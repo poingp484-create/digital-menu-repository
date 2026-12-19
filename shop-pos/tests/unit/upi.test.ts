@@ -32,9 +32,13 @@ function decodeRaster(bytes: number[]): { text: string | null; width: number; he
 
 describe('UPI payment link', () => {
   it('builds a standard upi://pay link with the exact amount in rupees', () => {
-    expect(upiPayUrl({ upiId: 'shop@okhdfcbank', payeeName: 'Sri Lakshmi Stores', amount: 155000, note: 'Sri Lakshmi' }))
-      .toBe('upi://pay?pa=shop%40okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=1550.00&cu=INR&tn=Sri%20Lakshmi');
-    expect(upiPayUrl({ upiId: 'a.b-c@ybl', payeeName: '', amount: 5 })).toBe('upi://pay?pa=a.b-c%40ybl&pn=a.b-c%40ybl&am=0.05&cu=INR');
+    expect(upiPayUrl({ upiId: 'shop@okhdfcbank', payeeName: 'Sri Lakshmi Stores', amount: 155000 }))
+      .toBe('upi://pay?pa=shop@okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=1550.00&cu=INR');
+    expect(upiPayUrl({ upiId: 'shop@okhdfcbank', payeeName: 'Sri Lakshmi Stores', amount: 155000, note: 'Bill 12' }))
+      .toBe('upi://pay?pa=shop@okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=1550.00&cu=INR&tn=Bill%2012');
+    expect(upiPayUrl({ upiId: 'a.b-c@ybl', payeeName: '', amount: 5 })).toBe('upi://pay?pa=a.b-c@ybl&pn=a.b-c@ybl&am=0.05&cu=INR');
+    // a long shop name is shortened, so the printed QR stays easy to scan
+    expect(upiPayUrl({ upiId: 'shop@okaxis', payeeName: 'Sri Lakshmi General Stores and Disposables Wholesale', amount: 100 })).toContain('pn=Sri%20Lakshmi%20General%20Stores%20and&am=');
   });
   it('rejects bad UPI IDs and amounts', () => {
     for (const bad of ['', 'shop', '@okaxis', 'shop@', 'sh op@okaxis', 'shop@ok axis', 'shop@1bank']) expect(validUpiId(bad)).toBe(false);
@@ -51,13 +55,18 @@ describe('UPI payment link', () => {
 });
 
 describe('QR code printed on thermal paper (ESC/POS raster)', () => {
-  const url = upiPayUrl({ upiId: 'srilakshmi.stores@okhdfcbank', payeeName: 'Sri Lakshmi General Stores', amount: 113500, note: 'Sri Lakshmi General Stores' });
+  const url = upiPayUrl({ upiId: 'srilakshmi.stores@okhdfcbank', payeeName: 'Sri Lakshmi General Stores', amount: 113500 });
   for (const width of [58, 80] as const) {
     it(`${width} mm: the printed image decodes back to the UPI link and fits the paper`, () => {
       const bytes = qrRaster(url, width);
       const r = decodeRaster(bytes);
       expect(r.width).toBe(rasterWidthDots(width));
       expect(r.text).toBe(url);
+      // big squares (203 dpi printers: 8 dots = 1 mm) so phones can read it from paper, not only from a screen
+      const squares = qrMatrix(url).length;
+      const dotsPerSquare = Math.floor((r.height) / (squares + 8));
+      expect(dotsPerSquare).toBeGreaterThanOrEqual(width === 58 ? 8 : 10);
+      expect(squares * dotsPerSquare).toBeLessThanOrEqual(rasterWidthDots(width) - 4 * dotsPerSquare);
       // bands of at most 24 rows
       for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0x1d && bytes[i + 1] === 0x76) expect(bytes[i + 6] | (bytes[i + 7] << 8)).toBeLessThanOrEqual(24);
     });

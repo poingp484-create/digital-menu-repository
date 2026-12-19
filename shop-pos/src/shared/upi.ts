@@ -25,13 +25,17 @@ export function upiPayUrl(o: { upiId: string; payeeName: string; amount: number;
   if (!validUpiId(o.upiId)) throw new Error('UPI ID is not valid');
   if (!Number.isSafeInteger(o.amount) || o.amount <= 0) throw new Error('Amount must be positive');
   const rupees = `${Math.floor(o.amount / 100)}.${String(o.amount % 100).padStart(2, '0')}`;
+  // Kept as short as possible: every extra character makes the printed QR denser and harder to scan.
+  // "@" needs no escaping in a link's query (NPCI's own examples use pa=name@bank); the payee name is
+  // only shown in the customer's app (the bank shows the account's registered name anyway).
+  const enc = (v: string) => encodeURIComponent(v).replace(/%40/g, '@');
   const parts = [
-    `pa=${encodeURIComponent(o.upiId.trim())}`,
-    `pn=${encodeURIComponent(o.payeeName.trim() || o.upiId.trim())}`,
+    `pa=${enc(o.upiId.trim())}`,
+    `pn=${enc((o.payeeName.trim() || o.upiId.trim()).slice(0, 30).trim())}`,
     `am=${rupees}`,
     'cu=INR',
   ];
-  if (o.note) parts.push(`tn=${encodeURIComponent(o.note.slice(0, 50))}`);
+  if (o.note) parts.push(`tn=${enc(o.note.slice(0, 50))}`);
   return `upi://pay?${parts.join('&')}`;
 }
 

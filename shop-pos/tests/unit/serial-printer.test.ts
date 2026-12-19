@@ -119,3 +119,69 @@ describe('Bluetooth / COM-port printer', () => {
     expect(Buffer.from(dev.received).toString('latin1')).toContain('INV/26-27/00013');
   });
 });
+
+describe('reconnecting the saved printer without a click (several COM ports on the computer)', () => {
+  // Like Chromium: a page may ask for a port only during a user action. The desktop app's main process
+  // runs the page's request as a user action and picks the port by its saved name (serial:acquire).
+  let gesture = false;
+  let ports: Record<string, FakePort>;
+  let acquireCalls: string[];
+  async function openAppWindow() {
+    vi.resetModules();
+    acquireCalls = [];
+    vi.stubGlobal('navigator', {
+      serial: {
+        getPorts: async () => Object.values(ports), // Electron grants every port: usually several with Bluetooth
+        requestPort: async () => {
+          if (!gesture) { const e = new Error('Must be handling a user gesture to show a permission request.'); e.name = 'SecurityError'; throw e; }
+          return ports[pickName!];
+        },
+      },
+    });
+    let pickName: string | null = null;
+    const win: any = {
+      shoppos: {
+        serial: {
+          setPreferred: () => {},
+          acquire: async (name: string) => {
+            acquireCalls.push(name);
+            if (!ports[name]) return { ok: false, error: 'NotFoundError' };
+            pickName = name; gesture = true;
+            try { const r = await win.__shopposSerialAcquire(); return r === true ? { ok: true } : { ok: false, error: r }; } finally { gesture = false; }
+          },
+        },
+      },
+    };
+    vi.stubGlobal('window', win);
+    return import('../../src/ui/lib/printing');
+  }
+  beforeEach(() => {
+    const other = new FakePrinter();
+    ports = { COM3: new FakePort(other), COM4: new FakePort(other), 'C8:47:8C:A8:18:F7': new FakePort(dev) };
+  });
+
+  it('after a restart, the first bill prints by itself (no Connect button)', async () => {
+    const pos = await openAppWindow();
+    await pos.printReceipt(printer, bill);
+    expect(acquireCalls).toEqual(['C8:47:8C:A8:18:F7']);
+    expect(Buffer.from(dev.received).toString('latin1')).toContain('INV/26-27/00013');
+  });
+
+  it('after the printer was released (or fell asleep), the next bill reconnects by itself', async () => {
+    const pos = await openAppWindow();
+    await pos.printReceipt(printer, bill);
+    await vi.advanceTimersByTimeAsync(15000); // released
+    expect(dev.connectedBy).toBeNull();
+    const before = dev.received.length;
+    await pos.printReceipt(printer, bill);
+    expect(dev.received.length).toBeGreaterThan(before);
+    expect(dev.opens).toBe(2);
+  });
+
+  it('never prints to another port: a missing printer gives a clear message', async () => {
+    delete ports['C8:47:8C:A8:18:F7'];
+    const pos = await openAppWindow();
+    await expect(pos.printReceipt(printer, bill)).rejects.toThrow(/was not found/);
+    expect(dev.received).toHaveLength(0);
+  });
+});

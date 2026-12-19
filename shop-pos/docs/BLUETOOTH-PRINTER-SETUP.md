@@ -46,6 +46,8 @@ reconnect. ShopPOS reconnects to the saved printer by itself; if the printer was
 A Bluetooth printer accepts **only one connection at a time**. The Owner Dashboard and the Billing window are separate
 windows, so a COM‑port printer is connected only while printing and released a few seconds after the last print
 (the pill then shows *Ready*). If the other window is still using it, ShopPOS keeps trying for about 13 seconds.
+Reconnecting needs no click: after a restart, or when the printer has gone to sleep, the next bill reconnects to the
+saved printer by itself (by its saved port name; it never prints to another port).
 
 **A failed print never loses the sale.** The bill is already saved on the server before printing starts. A message
 with *Retry* appears; you can also print it later from the last bill or *My bills*.
@@ -65,6 +67,7 @@ as "Rs." because most thermal printer fonts do not contain ₹.
 |---|---|
 | COM port not in the list | Printer paired? On? Check the *COM Ports* tab in Windows Bluetooth settings; remove and re‑pair the printer. |
 | "Could not connect to the printer" | Printer on, charged and near the computer? Not connected to a **phone** (turn off the phone's Bluetooth or close the printer app)? Then press *Retry*. |
+| Printed UPI QR does not scan (but the one on screen does) | Hold the phone 15–20 cm away so it can focus, and flatten the paper. Replace the paper or charge the printer if the print is pale. |
 | "Access denied / port busy" | Another program (printer utility) has the port open. Close it. Restart ShopPOS. |
 | BLE scan finds nothing | Printer on and not connected to a phone. Bluetooth turned on in Windows. Printer may not support BLE — use option A. |
 | Garbled characters | Lower *Data chunk size* to 20 (BLE). Check paper width setting. |

@@ -164,7 +164,7 @@ try {
   });
   const jsQR = require('jsqr');
   const decoded = jsQR(Uint8ClampedArray.from(pixels), 300, 300)?.data;
-  const wantUrl = 'upi://pay?pa=srilakshmi%40okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=420.00&cu=INR&tn=Sharma%20General%20Store';
+  const wantUrl = 'upi://pay?pa=srilakshmi@okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=420.00&cu=INR';
   check('Billing screen shows a UPI QR for exactly ₹420 (decoded from the screen)', decoded === wantUrl, decoded ?? 'not readable');
   check('"Print bill with UPI QR" button is offered', await pos.getByTestId('print-upi-bill').isVisible());
   await pos.screenshot({ path: path.join(shotDir, '05-pos-upi-qr.png') });

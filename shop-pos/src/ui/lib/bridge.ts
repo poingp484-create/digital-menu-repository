@@ -19,6 +19,8 @@ export interface ShopPosBridge {
     select(portId: string): void;
     cancel(): void;
     setPreferred(portName: string | null): void;
+    /** Re-acquires the saved port by name without a click (desktop app only). */
+    acquire?(portName: string): Promise<{ ok: boolean; error?: string }>;
   };
   printers: {
     list(): Promise<SystemPrinter[]>;
@@ -42,6 +44,8 @@ export interface ShopPosBridge {
 declare global {
   interface Window {
     shoppos?: ShopPosBridge;
+    __shopposSerialAcquire?: () => Promise<true | string>;
+    __shopposAcquiredPort?: SerialPort | null;
   }
 }
 

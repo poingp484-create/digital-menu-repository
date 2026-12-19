@@ -188,13 +188,41 @@ const SERIAL_RETRY_DELAYS_MS = [1000, 1500, 2000, 2500, 3000, 3000];
 const knownPorts = new Map<string, SerialPort>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function findSerialPort(p: PrinterConfig): Promise<SerialPort> {
-  const known = knownPorts.get(p.id);
-  if (known) return known;
+// Called by the desktop app (see serial:acquire in the main process) as a user action, so requestPort is allowed.
+if (typeof window !== 'undefined') {
+  window.__shopposSerialAcquire = async () => {
+    window.__shopposAcquiredPort = null;
+    try {
+      window.__shopposAcquiredPort = await (navigator as any).serial.requestPort();
+      return true;
+    } catch (e: any) {
+      return String(e?.name ?? '') + ': ' + String(e?.message ?? e);
+    }
+  };
+}
+
+/**
+ * Finds the saved printer's port. On a computer with Bluetooth there are usually several COM ports, and a page
+ * may only ask for one during a click; so the desktop app picks it by its saved name instead (no click needed).
+ */
+async function findSerialPort(p: PrinterConfig, fresh = false): Promise<SerialPort> {
+  if (!fresh) {
+    const known = knownPorts.get(p.id);
+    if (known) return known;
+  }
   const granted: SerialPort[] = await (navigator as any).serial.getPorts();
-  const port = granted.find((x) => matchesSerial(p, x)) ?? (granted.length === 1 && !p.usbVendorId ? granted[0] : undefined);
-  if (port) return port;
-  // The desktop app selects the saved port automatically from the list by its name.
+  const usb = p.usbVendorId ? granted.find((x) => matchesSerial(p, x)) : undefined;
+  if (usb) return usb;
+  if (p.portName && bridge?.serial.acquire) {
+    const r = await bridge.serial.acquire(p.portName);
+    const port = window.__shopposAcquiredPort;
+    window.__shopposAcquiredPort = null;
+    if (r.ok && port) return port;
+    throw new Error(`The printer "${p.portName}" was not found. Check it is still paired in Windows Bluetooth settings, `
+      + 'or choose its port again in printer setup.');
+  }
+  if (granted.length === 1 && !p.usbVendorId) return granted[0];
+  // Browser: only works from a click (e.g. the Connect button).
   bridge?.serial.setPreferred(p.portName ?? null);
   return (navigator as any).serial.requestPort();
 }
@@ -203,7 +231,13 @@ async function connectSerial(p: PrinterConfig, chosen?: SerialPort): Promise<Ser
   const existing = serial.get(p.id);
   if (existing) return existing;
   setStatus(p.id, 'connecting');
-  const port = chosen ?? (await findSerialPort(p));
+  let port: SerialPort;
+  try {
+    port = chosen ?? (await findSerialPort(p));
+  } catch (e: any) {
+    setStatus(p.id, 'error', e?.message);
+    throw e;
+  }
   let lastErr: any = null;
   for (let attempt = 0; attempt <= SERIAL_RETRY_DELAYS_MS.length; attempt++) {
     try {
@@ -215,6 +249,16 @@ async function connectSerial(p: PrinterConfig, chosen?: SerialPort): Promise<Ser
       lastErr = e;
       if (attempt < SERIAL_RETRY_DELAYS_MS.length) await sleep(SERIAL_RETRY_DELAYS_MS[attempt]);
     }
+  }
+  if (lastErr && !chosen && knownPorts.get(p.id) === port && p.portName && bridge?.serial.acquire) {
+    // The remembered port may be stale (printer re-paired / adapter re-plugged): look it up again, once.
+    knownPorts.delete(p.id);
+    try {
+      const fresh = await findSerialPort(p, true);
+      await fresh.open({ baudRate: p.baudRate ?? 9600 });
+      port = fresh;
+      lastErr = null;
+    } catch { /* keep the first error */ }
   }
   if (lastErr) {
     setStatus(p.id, 'error', lastErr?.message);

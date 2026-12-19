@@ -82,6 +82,8 @@ let btPending: Pending<{ deviceId: string; deviceName: string }> | null = null;
 let serialPending: Pending<{ portId: string; portName: string; displayName?: string }> | null = null;
 let preferredBt: string | null = null;
 let preferredSerial: string | null = null;
+/** While re-acquiring a saved printer: never show the chooser, just fail if the port is not there. */
+let preferredOnly = false;
 
 /** Lets the renderer pick devices with its own chooser (Electron has no built-in chooser). */
 export function setupDeviceAccess(): void {
@@ -102,6 +104,7 @@ export function setupDeviceAccess(): void {
       const m = items.find((p) => p.portName === preferredSerial);
       preferredSerial = null;
       if (m) { callback(m.portId); return; }
+      if (preferredOnly) { callback(''); return; }
     }
     serialPending = { cb: callback, wc, items };
     wc.send('serial:ports', items);
@@ -129,6 +132,25 @@ export function setupDeviceAccess(): void {
   ipcMain.on('serial:select', (_e, id: string) => { serialPending?.cb(id); serialPending = null; });
   ipcMain.on('serial:cancel', () => { serialPending?.cb(''); serialPending = null; });
   ipcMain.on('serial:preferred', (_e, name: string | null) => { preferredSerial = name; });
+  // Reconnects the saved COM-port printer without a click. Chromium only lets a page request a port during a
+  // user action, so after a sale (or after a restart) the page could not get its printer back by itself and
+  // the cashier had to press Connect. Here the main process runs the page's own request as a user action, and
+  // the port is chosen automatically by its saved name (never another port, and no chooser is shown).
+  ipcMain.handle('serial:acquire', async (e, name: unknown) => {
+    if (typeof name !== 'string' || !name || name.length > 200) return { ok: false, error: 'No port name' };
+    if (!ours(e.sender.getURL())) return { ok: false, error: 'Not allowed' };
+    preferredSerial = name;
+    preferredOnly = true;
+    try {
+      const r = await e.sender.executeJavaScript('window.__shopposSerialAcquire ? window.__shopposSerialAcquire() : "missing"', true);
+      return r === true ? { ok: true } : { ok: false, error: String(r) };
+    } catch (err: any) {
+      return { ok: false, error: String(err?.message ?? err) };
+    } finally {
+      preferredSerial = null;
+      preferredOnly = false;
+    }
+  });
 
   ipcMain.handle('printers:list', (e) => e.sender.getPrintersAsync());
   ipcMain.handle('printers:printHtml', async (_e, a: { deviceName: string; html: string; widthMm: number; heightMm: number }) => {

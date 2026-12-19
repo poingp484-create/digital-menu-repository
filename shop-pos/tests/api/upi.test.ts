@@ -47,7 +47,7 @@ describe('UPI QR bills', () => {
     expect(r.data.receipt.pending).toBe(true);
     expect(r.data.receipt.total).toBe(155000);
     expect(r.data.receipt.billNo).toBe('');
-    expect(r.data.receipt.upi.url).toBe('upi://pay?pa=srilakshmi%40okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=1550.00&cu=INR&tn=Test%20Shop');
+    expect(r.data.receipt.upi.url).toBe('upi://pay?pa=srilakshmi@okhdfcbank&pn=Sri%20Lakshmi%20Stores&am=1550.00&cu=INR');
     expect(srv.db.get<{ n: number }>('SELECT COUNT(*) n FROM sales')!.n).toBe(before);
     expect(srv.db.get("SELECT 1 x FROM audit_log WHERE action = 'bill.upi_qr_printed'")).toBeTruthy();
   });

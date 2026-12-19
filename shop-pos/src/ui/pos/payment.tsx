@@ -151,7 +151,7 @@ function UpiPanel({ total, s, billBody }: { total: number | null; s: PaymentStat
   const upi = boot.upi;
   const [big, setBig] = useState(false);
   const [printing, setPrinting] = useState(false);
-  const url = useMemo(() => (upi?.upiId && total && total > 0 ? upiPayUrl({ upiId: upi.upiId, payeeName: upi.payeeName, amount: total, note: boot.shop.name }) : null), [upi, total, boot.shop.name]);
+  const url = useMemo(() => (upi?.upiId && total && total > 0 ? upiPayUrl({ upiId: upi.upiId, payeeName: upi.payeeName, amount: total }) : null), [upi, total]);
   if (!upi?.upiId) {
     return <p className="small muted">To show a UPI QR code with the bill amount, the owner can add the shop's UPI ID in Dashboard → Settings → UPI QR.</p>;
   }

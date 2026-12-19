@@ -59,6 +59,22 @@ try {
   check('Web Bluetooth and Web Serial are available in the secure app page', apis.bt && apis.serial && apis.secure, JSON.stringify(apis));
   const bad = await admin.evaluate(() => window.shoppos.printers.printHtml('No Such Printer', '<p>x</p>', 80, 100));
   check('Printing to a missing printer reports failure (no fake success)', bad.ok === false, bad.error ?? '');
+  // Re-acquiring the saved COM-port printer without a click. Both requests start from a timer 6 s later, after any
+  // user activation from the test tool has expired: a plain request must be refused (proves there is no activation),
+  // while the desktop app's serial:acquire must reach the port chooser (runs as a user action). The port name does
+  // not exist, so it must be refused as "not found" (never another port, no chooser shown).
+  await admin.evaluate(() => {
+    window.__t = {};
+    setTimeout(() => {
+      navigator.serial.requestPort().then(() => { window.__t.plain = 'opened'; }, (e) => { window.__t.plain = `${e.name}: ${e.message}`; });
+      window.shoppos.serial.acquire('ShopPOS-test-no-such-port').then((r) => { window.__t.acq = r; });
+    }, 6000);
+  });
+  await new Promise((r) => setTimeout(r, 9000));
+  const acqT = await admin.evaluate(() => window.__t);
+  check('Without a click, a page cannot ask for a COM port (control)', /SecurityError|gesture/i.test(acqT.plain ?? ''), acqT.plain ?? 'no answer');
+  check('Saved COM printer is re-acquired without a click, by name only (missing port refused, no chooser)',
+    acqT.acq && acqT.acq.ok === false && /NotFoundError/.test(acqT.acq.error ?? '') && !/gesture|SecurityError/i.test(acqT.acq.error ?? ''), JSON.stringify(acqT.acq ?? null));
   const dbFile = path.join(tmp, 'server-data', 'shoppos.db');
   check('Database stored in the app data folder (not temp of the app)', fs.existsSync(dbFile), dbFile);
   const health = await (await fetch(`http://127.0.0.1:${port}/api/health`)).json();

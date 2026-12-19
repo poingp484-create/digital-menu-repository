@@ -24,6 +24,7 @@ const api = {
     select: (id: string) => ipcRenderer.send('serial:select', id),
     cancel: () => ipcRenderer.send('serial:cancel'),
     setPreferred: (name: string | null) => ipcRenderer.send('serial:preferred', name),
+    acquire: (name: string) => ipcRenderer.invoke('serial:acquire', name),
   },
   printers: {
     list: () => ipcRenderer.invoke('printers:list'),
