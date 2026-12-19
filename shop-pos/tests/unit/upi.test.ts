@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import jsQR from 'jsqr';
 import { qrMatrix, qrSvg, upiPayUrl, validUpiId } from '../../src/shared/upi';
-import { buildReceiptLines, encodeEscPos, qrRaster, rasterWidthDots, receiptToHtml, receiptToText, columnsFor, type ReceiptData } from '../../src/shared/receipt';
+import { buildReceiptLines, encodeEscPos, qrRaster, rasterWidthDots, QR_IMAGE_DOTS, receiptToHtml, receiptToText, columnsFor, type ReceiptData } from '../../src/shared/receipt';
 
 /** Rebuilds the picture a printer would print from GS v 0 raster bands, and reads it with a QR decoder. */
 function decodeRaster(bytes: number[]): { text: string | null; width: number; height: number } {
@@ -60,17 +60,40 @@ describe('QR code printed on thermal paper (ESC/POS raster)', () => {
     it(`${width} mm: the printed image decodes back to the UPI link and fits the paper`, () => {
       const bytes = qrRaster(url, width);
       const r = decodeRaster(bytes);
-      expect(r.width).toBe(rasterWidthDots(width));
+      // never wider than a 58 mm printer can print, whatever the paper width setting
+      expect(r.width).toBe(QR_IMAGE_DOTS);
+      expect(r.width).toBeLessThanOrEqual(rasterWidthDots(58));
       expect(r.text).toBe(url);
       // big squares (203 dpi printers: 8 dots = 1 mm) so phones can read it from paper, not only from a screen
       const squares = qrMatrix(url).length;
       const dotsPerSquare = Math.floor((r.height) / (squares + 8));
-      expect(dotsPerSquare).toBeGreaterThanOrEqual(width === 58 ? 8 : 10);
-      expect(squares * dotsPerSquare).toBeLessThanOrEqual(rasterWidthDots(width) - 4 * dotsPerSquare);
+      expect(dotsPerSquare).toBeGreaterThanOrEqual(8);
+      expect(squares * dotsPerSquare).toBeLessThanOrEqual(QR_IMAGE_DOTS - 4 * dotsPerSquare);
       // bands of at most 24 rows
       for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0x1d && bytes[i + 1] === 0x76) expect(bytes[i + 6] | (bytes[i + 7] << 8)).toBeLessThanOrEqual(24);
     });
   }
+});
+
+describe('printer set to 80 mm but loaded with 58 mm paper (the reported cut-off QR)', () => {
+  it('the QR still prints whole: a 58 mm printer (384 dots) keeps every square, and it decodes', () => {
+    const url = upiPayUrl({ upiId: '9876543210@ybl', payeeName: 'R.P disposable', amount: 14000 });
+    const job = Array.from(encodeEscPos([{ text: 'TOTAL', big: true }, { text: '', qr: url }], { width: 80, cut: false }));
+    // what a 384-dot printer does with an image: prints at most 384 dots of each row, the rest is lost
+    const cropped: number[] = [];
+    for (let i = 0; i < job.length;) {
+      if (job[i] === 0x1d && job[i + 1] === 0x76 && job[i + 2] === 0x30) {
+        const wb = job[i + 4] | (job[i + 5] << 8), h = job[i + 6] | (job[i + 7] << 8), keep = Math.min(wb, 48);
+        cropped.push(0x1d, 0x76, 0x30, 0, keep, 0, h, 0);
+        for (let y = 0; y < h; y++) cropped.push(...job.slice(i + 8 + y * wb, i + 8 + y * wb + keep));
+        i += 8 + wb * h;
+      } else i++;
+    }
+    expect(decodeRaster(cropped).text).toBe(url);
+    // and the printer is asked to centre it (ESC a 1) — then back to left (ESC a 0) for the text after it
+    const at = job.findIndex((b, i) => b === 0x1d && job[i + 1] === 0x76);
+    expect(job.slice(at - 3, at)).toEqual([0x1b, 0x61, 0x01]);
+  });
 });
 
 describe('bill printed before payment', () => {

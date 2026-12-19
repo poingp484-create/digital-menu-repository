@@ -226,7 +226,8 @@ export function encodeEscPos(lines: ReceiptLine[], o: EscPosOptions): Uint8Array
   b.push(ESC, 0x74, 0x00); // code page PC437 (plain ASCII is safe on all printers)
   const cols = columnsFor(o.width);
   for (const l of lines) {
-    if (l.qr) { b.push(ESC, 0x61, 0x00, ...qrRaster(l.qr, o.width)); continue; }
+    // Centred by the printer itself (ESC a 1) inside its own printable width; the image is never wider than 58 mm.
+    if (l.qr) { b.push(ESC, 0x61, 0x01, ...qrRaster(l.qr, o.width), ESC, 0x61, 0x00); continue; }
     b.push(ESC, 0x61, l.align === 'center' ? 1 : l.align === 'right' ? 2 : 0);
     b.push(ESC, 0x45, l.bold ? 1 : 0);
     b.push(GS, 0x21, l.big ? 0x11 : 0x00);
@@ -244,6 +245,8 @@ export function encodeEscPos(lines: ReceiptLine[], o: EscPosOptions): Uint8Array
 export function rasterWidthDots(width: PaperWidth): number {
   return width === 58 ? 384 : 512;
 }
+/** Width of the printed QR image: fits every 58 mm and 80 mm printer. */
+export const QR_IMAGE_DOTS = 384;
 
 /**
  * Prints a QR code as a raster image (GS v 0). Every ESC/POS thermal printer that can print
@@ -251,13 +254,16 @@ export function rasterWidthDots(width: PaperWidth): number {
  * The image is centred in the bitmap itself and sent in bands of 24 rows to suit small printer buffers.
  * Squares are made as large as the paper allows (1 mm or more on 58 mm paper for a typical UPI link).
  */
-export function qrRaster(text: string, width: PaperWidth): number[] {
+export function qrRaster(text: string, _width: PaperWidth): number[] {
   const m = qrMatrix(text);
-  const dots = rasterWidthDots(width);
-  // As big as the paper allows: large squares survive ink bleed, curled paper and phone cameras far better.
+  // Always the 58 mm printable width (384 dots), even when the printer is set to 80 mm: a QR cut off at the
+  // side can never be scanned, and if the paper width setting is wrong (80 mm chosen for 2-inch paper) the
+  // QR must still come out whole. On 80 mm printers it is centred by the printer (ESC a 1).
+  const dots = QR_IMAGE_DOTS;
+  // As big as that allows: large squares survive ink bleed, curled paper and phone cameras far better.
   // Width budget: the code plus 2 white squares each side (the paper's own unprinted margin adds more).
   // Top and bottom keep the standard 4-square quiet zone.
-  const scale = Math.max(2, Math.min(width === 58 ? 9 : 11, Math.floor(dots / (m.length + 4))));
+  const scale = Math.max(2, Math.min(9, Math.floor(dots / (m.length + 4))));
   const quietY = 4;
   const size = (m.length + 2 * quietY) * scale;
   const left = Math.floor((dots - m.length * scale) / 2);
@@ -307,8 +313,11 @@ export function testPageLines(width: PaperWidth, printerName: string): ReceiptLi
     { text: lr('Left', 'Right', cols) },
     { text: 'Centered text', align: 'center' },
     { text: 'Bold text', bold: true },
-    { text: 'If every line above fits', align: 'center' },
-    { text: 'the width is correct.', align: 'center' },
+    { text: 'PAPER WIDTH CHECK:', align: 'center', bold: true },
+    { text: lr('|<', '>|', cols) },
+    { text: '|<  and  >|  must be on', align: 'center' },
+    { text: 'ONE line. If not, change the', align: 'center' },
+    { text: `paper width (now ${width} mm).`, align: 'center' },
     { text: '-'.repeat(cols) },
     { text: 'QR code test (UPI bills):', align: 'center' },
     { text: '', qr: 'ShopPOS printer test - QR code OK' },

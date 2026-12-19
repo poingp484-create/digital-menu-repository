@@ -217,8 +217,14 @@ function PrinterEditor(props: { initial: PrinterConfig; isNew: boolean; onClose:
       <div className="grid2">
         <Field label="Paper width">
           <div className="seg">
-            {[58, 80].map((w) => <button key={w} className={p.width === w ? 'on' : ''} onClick={() => set({ width: w as 58 | 80 })}>{w} mm</button>)}
+            {[58, 80].map((w) => <button key={w} className={p.width === w ? 'on' : ''} onClick={() => set({ width: w as 58 | 80 })}>{w} mm{w === 58 ? ' (2 inch)' : ' (3 inch)'}</button>)}
           </div>
+          {p.width === 80 && p.type !== 'system' && (
+            <div className="alert warn small" style={{ marginTop: 6 }} data-testid="width-warning">
+              Most portable / mobile Bluetooth printers use <b>58 mm (2 inch)</b> paper. If lines on the bill break in
+              the middle or the right side is missing, choose 58 mm.
+            </div>
+          )}
         </Field>
         <div className="col" style={{ justifyContent: 'flex-end' }}>
           <label className="check"><input type="checkbox" checked={p.autoPrint} onChange={(e) => set({ autoPrint: e.target.checked })} /> Print automatically after each bill</label>

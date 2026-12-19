@@ -254,7 +254,7 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
           </div>
           <div className="spacer" />
           <button className="pill" onClick={() => (pst.s === 'connected' || pst.s === 'ready' ? setDialog('printer') : reconnectPrinter())} title="Printer (F8 to reconnect)">
-            <StatusDot p={printer} /> {printer ? `${printer.name}: ${statusLabel(printer)}` : 'Set up printer'}
+            <StatusDot p={printer} /> {printer ? `${printer.name} (${printer.width} mm): ${statusLabel(printer)}` : 'Set up printer'}
           </button>
           <span className="pill" style={{ cursor: 'default' }}><span className={`dot ${boot.drawer.open ? 'green' : 'red'}`} />Drawer {boot.drawer.open ? 'open' : 'closed'}</span>
           <span className="meta">{clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>

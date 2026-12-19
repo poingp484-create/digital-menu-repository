@@ -73,7 +73,7 @@ as "Rs." because most thermal printer fonts do not contain ₹.
 | "Access denied / port busy" | Another program (printer utility) has the port open. Close it. Restart ShopPOS. |
 | BLE scan finds nothing | Printer on and not connected to a phone. Bluetooth turned on in Windows. Printer may not support BLE — use option A. |
 | Garbled characters | Lower *Data chunk size* to 20 (BLE). Check paper width setting. |
-| Text too wide / wraps | Wrong paper width — choose 58 mm or 80 mm to match the paper. |
+| Text too wide / wraps, "TOTAL R" then "s.140.00", amounts on their own line | **Wrong paper width.** Portable/mobile Bluetooth printers almost always use **58 mm (2 inch)** paper: Printer → Edit → Paper width → 58 mm. The test page has a *paper width check* line (`|<` … `>|` must be on one line). The billing screen shows the width next to the printer name. |
 | Nothing prints, no error | Paper loaded the right way round (thermal side)? Printer battery charged? |
 
 ## Honest status of printer support
