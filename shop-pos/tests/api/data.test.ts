@@ -182,13 +182,12 @@ describe('reports and exports', () => {
 });
 
 describe('sessions', () => {
-  it('inactivity locks the billing screen and signs the dashboard out', async () => {
+  it('sessions expire after the idle timeout', async () => {
     const c = await posLogin(srv.url, 'E001', '4826');
     srv.db.run(`UPDATE sessions SET last_seen_at = '2000-01-01T00:00:00.000Z'`);
     const r = await c.call('GET', '/api/pos/bootstrap');
     expect(r.status).toBe(401);
-    expect(r.data.code).toBe('session_locked');
-    expect((await admin.call('GET', '/api/auth/admin-me')).data.code).toBe('session_expired');
+    expect(r.data.code).toBe('session_expired');
   });
   it('disabling an employee ends their sessions immediately', async () => {
     // The admin session expired in the previous test; log in again.

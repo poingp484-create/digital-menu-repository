@@ -9,9 +9,8 @@ import { deviceMiddleware, getDevice, getUser, requireOwner, requirePerm, sessio
 import { audit, hashSecret, randomDigits, randomToken, sha256, verifyChains, verifySecret } from './security';
 import {
   addCashMovement, cashBreakdown, closeCashSession, createSale, decideRefund, moveStock, openCashSession, openSessionFor,
-  openShift, receiptData, refundableAmount, requestRefund, requireShift, saleDetail, upiBill, validGstin, type Actor,
+  receiptData, refundableAmount, requestRefund, saleDetail, upiBill, validGstin, type Actor,
 } from './services';
-import { countShiftOpening, endShift, ensureShift, listShifts, publicShift, shiftSummary } from './shifts';
 import { buildReport, dashboard, parseRange, REPORT_TYPES } from './reports';
 import { toCsv, toPdf, toPrintableHtml, toXlsx } from './exporters';
 import type { BackupManager } from './backup';
@@ -76,11 +75,6 @@ function publicUser(r: Row) {
   return { ...u, phone: r.phone, active: !!r.active, hasPin: !!r.pin_hash, createdAt: r.created_at, lockedUntil: r.locked_until };
 }
 
-/** A bill as the billing screen may see it: without what the products cost the shop. */
-function posSale<T extends Row>(s: T): T {
-  return { ...s, items: s.items.map(({ unit_cost: _cost, ...i }: Row) => i) };
-}
-
 function validateSecretStrength(kind: 'password' | 'pin', v: string): void {
   if (kind === 'pin') {
     if (!/^\d{4,8}$/.test(v)) throw new ApiError(400, 'PIN must be 4 to 8 digits');
@@ -135,7 +129,6 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
   const db = ctx.db;
   const device = deviceMiddleware(db);
   const pos = sessionMiddleware(db, 'pos');
-  const posLocked = sessionMiddleware(db, 'pos', { allowLocked: true });
   const admin = sessionMiddleware(db, 'admin');
 
   // ================================================================== public
@@ -244,50 +237,17 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const u = checkLogin(d, req, row, pin, 'pin_hash', 'pos');
     const dev = getDevice(req);
     return d.tx(() => {
-      // Switching cashier: the previous login on this screen ends only once the new PIN was right. Its shift continues.
-      const auth = String(req.headers['authorization'] ?? '');
-      const prev = auth.startsWith('Bearer ')
-        ? d.get(`SELECT s.token_hash, s.user_id, u.employee_code FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.app = 'pos' AND s.device_id = ? AND s.revoked = 0`, sha256(auth.slice(7)), dev.id)
-        : undefined;
-      if (prev) d.run('UPDATE sessions SET revoked = 1 WHERE token_hash = ?', prev.token_hash);
-      const shift = ensureShift(d, { user: userFromRow(u), device: dev, ip: req.ip });
       const token = createSession(d, u.id, 'pos', dev.id);
-      const switched = prev && prev.user_id !== u.id;
-      audit(d, { userId: u.id, deviceId: dev.id, ip: req.ip, action: switched ? 'auth.switch' : 'auth.login', details: { app: 'pos', ...(switched ? { from: prev.employee_code } : {}) } });
-      return { token, user: publicUser(u), shift: publicShift(shift) };
+      let shift = d.get('SELECT * FROM shifts WHERE user_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1', u.id);
+      if (!shift) {
+        const r = d.run('INSERT INTO shifts(user_id, device_id, register_id, started_at, biz_date) VALUES (?,?,?,?,?)', u.id, dev.id, dev.registerId, nowIso(), bizDate());
+        shift = d.get('SELECT * FROM shifts WHERE id = ?', r.lastInsertRowid);
+        audit(d, { userId: u.id, deviceId: dev.id, ip: req.ip, action: 'shift.start', entity: 'shift', entityId: r.lastInsertRowid });
+      }
+      audit(d, { userId: u.id, deviceId: dev.id, ip: req.ip, action: 'auth.login', details: { app: 'pos' } });
+      return { token, user: publicUser(u), shift };
     });
   });
-
-  // Names for "Switch cashier": cashiers on shift now. Only paired shop computers can ask; owner accounts are never listed.
-  router.get('/api/auth/pos-staff', device, () => db().all(
-    `SELECT DISTINCT u.employee_code employeeCode, u.full_name fullName FROM shifts sh JOIN users u ON u.id = sh.user_id
-      WHERE sh.ended_at IS NULL AND u.active = 1 AND u.role = 'cashier' AND u.pin_hash IS NOT NULL ORDER BY u.full_name`));
-
-  router.post('/api/auth/pos-lock', device, posLocked, (req) => {
-    const d = db();
-    const r = d.run('UPDATE sessions SET locked_at = ? WHERE token_hash = ? AND locked_at IS NULL', nowIso(), req.ctx.sessionHash);
-    if (r.changes) audit(d, { userId: getUser(req).id, deviceId: getDevice(req).id, ip: req.ip, action: 'auth.lock', details: { auto: bool(req.body?.auto) } });
-    return { ok: true };
-  });
-
-  /** Resumes the same login. Its expiry time does not move. */
-  router.post('/api/auth/pos-unlock', device, posLocked, (req) => {
-    const d = db();
-    const u = checkLogin(d, req, d.get('SELECT * FROM users WHERE id = ?', getUser(req).id), str(req.body?.pin, 'PIN', { max: 12 }), 'pin_hash', 'pos-unlock');
-    return d.tx(() => {
-      const a = actor(req);
-      const before = openShift(d, u.id)?.id;
-      const shift = ensureShift(d, a);
-      // A shift forgotten on an earlier day ends its logins too, so a fresh login follows.
-      if (shift.id !== before) return { ok: true, token: createSession(d, u.id, 'pos', getDevice(req).id) };
-      d.run('UPDATE sessions SET locked_at = NULL, last_seen_at = ? WHERE token_hash = ?', nowIso(), req.ctx.sessionHash);
-      audit(d, { userId: u.id, deviceId: getDevice(req).id, ip: req.ip, action: 'auth.unlock' });
-      return { ok: true };
-    });
-  });
-
-  /** The cashier is working on the screen without needing the server (e.g. typing): keeps the inactivity lock away. */
-  router.post('/api/auth/pos-ping', device, pos, () => ({ ok: true }));
 
   router.post('/api/auth/admin-login', device, (req) => {
     const d = db();
@@ -312,7 +272,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     audit(d, { userId: getUser(req).id, deviceId: req.ctx.device?.id, ip: req.ip, action: 'auth.logout' });
     return { ok: true };
   };
-  router.post('/api/auth/pos-logout', device, posLocked, logout);
+  router.post('/api/auth/pos-logout', device, pos, logout);
   router.post('/api/auth/admin-logout', device, admin, logout);
   router.get('/api/auth/pos-me', device, pos, (req) => ({ user: getUser(req) }));
   router.get('/api/auth/admin-me', device, admin, (req) => ({ user: getUser(req) }));
@@ -364,7 +324,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
         return { upiId: on ? v.upiId : '', payeeName: v.payeeName || shop.name, qrOnScreen: on && v.qrOnScreen, qrOnBill: on && v.qrOnBill, printReceiptAfterQrBill: v.printReceiptAfterQrBill };
       })(),
       drawer: session ? { open: true, openedAt: session.opened_at, openedBy: opener?.full_name ?? '' } : { open: false },
-      shift: publicShift(openShift(d, u.id)),
+      shift: d.get('SELECT * FROM shifts WHERE user_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1', u.id) ?? null,
       idleMinutes: sec.posIdleMinutes,
       serverTime: nowIso(),
     };
@@ -396,12 +356,11 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
   router.post('/api/pos/sales', device, pos, (req) => {
     const d = db();
     const { sale, duplicate } = createSale(d, actor(req), req.body ?? {});
-    return { duplicate, sale: posSale(saleDetail(d, sale.id)), receipt: receiptData(d, sale.id, false) };
+    return { duplicate, sale: saleDetail(d, sale.id), receipt: receiptData(d, sale.id, false) };
   });
 
   router.post('/api/pos/upi-bill', device, pos, (req) => {
     const b = req.body ?? {};
-    requireShift(db(), actor(req));
     return { receipt: upiBill(db(), actor(req), { mode: b.mode, amount: b.amount, items: b.items, billDiscount: b.billDiscount, customer: b.customer, interstate: b.interstate }) };
   });
 
@@ -428,14 +387,14 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const s = d.get('SELECT id FROM sales WHERE bill_no = ? COLLATE NOCASE', billNo);
     if (!s) throw new ApiError(404, 'No bill with that number');
     const detail = saleDetail(d, s.id);
-    return { ...posSale(detail), refundable: refundableAmount(d, s.id) };
+    return { ...detail, refundable: refundableAmount(d, s.id) };
   });
 
   router.get('/api/pos/sales/:id', device, pos, (req) => {
     const d = db();
     const s = saleDetail(d, int(req.params.id, 'id'));
     canSeeSale(req, s);
-    return { ...posSale(s), refundable: refundableAmount(d, s.id) };
+    return { ...s, refundable: refundableAmount(d, s.id) };
   });
 
   /** Creates a print job. The first successful print is the original; later ones are duplicates and need permission. */
@@ -535,56 +494,32 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     return d.tx(() => {
       const s = dev.registerId ? openSessionFor(d, dev.registerId) : null;
       if (!s) throw new ApiError(409, 'The drawer must be open to pay cash out of it');
-      const shift = requireShift(d, a);
       const amount = money(req.body?.amount, 'Amount');
-      // Refusing here would let a cashier work out the expected cash by trying amounts, so the payout is recorded
-      // and the owner is alerted instead.
-      const over = cashBreakdown(d, s.id).expectedCash < amount;
-      if (over && isAdminRole(a.user.role)) throw new ApiError(400, 'Not enough cash expected in the drawer');
+      if (cashBreakdown(d, s.id).expectedCash < amount) throw new ApiError(400, 'Not enough cash expected in the drawer');
       const cat = d.get('SELECT * FROM expense_categories WHERE id = ? AND active = 1', int(req.body?.categoryId, 'Category'));
       if (!cat) throw new ApiError(400, 'Choose an expense category');
       const description = str(req.body?.description, 'Description', { max: 300 });
-      const r = d.run(`INSERT INTO expenses(category_id, amount, description, method_code, kind, expense_date, responsible, recorded_by, cash_session_id, created_at, shift_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        cat.id, amount, description, 'cash', 'cash', bizDate(), a.user.fullName, a.user.id, s.id, nowIso(), shift.id);
-      audit(d, { userId: a.user.id, deviceId: a.device?.id, ip: req.ip, action: 'expense.create', entity: 'expense', entityId: r.lastInsertRowid, details: { amount, category: cat.name, fromDrawer: true, ...(over ? { moreThanExpectedInDrawer: true } : {}) }, severity: over ? 'alert' : 'warning' });
+      const r = d.run(`INSERT INTO expenses(category_id, amount, description, method_code, kind, expense_date, responsible, recorded_by, cash_session_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        cat.id, amount, description, 'cash', 'cash', bizDate(), a.user.fullName, a.user.id, s.id, nowIso());
+      audit(d, { userId: a.user.id, deviceId: a.device?.id, ip: req.ip, action: 'expense.create', entity: 'expense', entityId: r.lastInsertRowid, details: { amount, category: cat.name, fromDrawer: true }, severity: 'warning' });
       return { ok: true, id: r.lastInsertRowid };
     });
   });
 
   router.get('/api/pos/expense-categories', device, pos, () => db().all('SELECT id, name FROM expense_categories WHERE active = 1 ORDER BY name'));
 
-  /** Cash counted at the start of a shift when the drawer is already open. Only the owner or an administrator may skip it. */
-  router.post('/api/pos/shift/opening-count', device, pos, (req) => {
-    countShiftOpening(db(), actor(req), bool(req.body?.skip) ? null : money(req.body?.countedCash, 'Counted cash', { allowZero: true }));
-    return { ok: true };
-  });
-
-  /**
-   * Ends the shift with the cash counted now. With closeDrawer the same count also closes the drawer.
-   * Without a count (e.g. an older billing app) the shift still ends, and the owner is asked to review it.
-   */
   router.post('/api/pos/shift/end', device, pos, (req) => {
     const d = db();
-    const a = actor(req);
-    const b = req.body ?? {};
-    const counted = b.countedCash === undefined || b.countedCash === null ? null : money(b.countedCash, 'Counted cash', { allowZero: true });
-    const note = str(b.note, 'Note', { optional: true, max: 500 });
-    const closeDrawer = bool(b.closeDrawer);
-    if (closeDrawer && !hasPermission(a.user.role, a.user.permissions, 'pos.drawer_close')) throw new ApiError(403, 'You are not allowed to close the drawer', 'forbidden');
-    if (closeDrawer && counted === null) throw new ApiError(400, 'Count the cash to close the drawer');
-    return d.tx(() => {
-      if (!openShift(d, a.user.id)) {
-        d.run('UPDATE sessions SET revoked = 1 WHERE token_hash = ?', req.ctx.sessionHash);
-        return { ok: true, summary: null };
+    const u = getUser(req);
+    d.tx(() => {
+      const s = d.get('SELECT * FROM shifts WHERE user_id = ? AND ended_at IS NULL', u.id);
+      if (s) {
+        d.run(`UPDATE shifts SET ended_at = ?, end_reason = 'Ended by employee' WHERE id = ?`, nowIso(), s.id);
+        audit(d, { userId: u.id, deviceId: req.ctx.device?.id, ip: req.ip, action: 'shift.end', entity: 'shift', entityId: s.id });
       }
-      if (closeDrawer) {
-        const s = a.device?.registerId ? openSessionFor(d, a.device.registerId) : null;
-        if (!s) throw new ApiError(409, 'The cash drawer is not open', 'drawer_closed');
-        closeCashSession(d, a, s.id, counted!, note);
-      }
-      const ended = endShift(d, a, openShift(d, a.user.id)!, { reason: 'Ended by employee', counted: closeDrawer ? null : counted, note });
-      return { ok: true, summary: shiftSummary(ended, isAdminRole(a.user.role)) };
+      d.run('UPDATE sessions SET revoked = 1 WHERE token_hash = ?', req.ctx.sessionHash);
     });
+    return { ok: true };
   });
 
   // ================================================================== ADMIN: dashboard & sales
@@ -1095,8 +1030,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       }
       if (!active || role !== t.role) {
         d.run('UPDATE sessions SET revoked = 1 WHERE user_id = ?', t.id);
-        const sh = openShift(d, t.id);
-        if (sh) endShift(d, actor(req), sh, { reason: 'Ended: account changed', review: true });
+        d.run(`UPDATE shifts SET ended_at = ?, end_reason = 'Ended: account changed' WHERE user_id = ? AND ended_at IS NULL`, nowIso(), t.id);
       }
       audit(d, { userId: me.id, ip: req.ip, action: 'user.update', entity: 'user', entityId: t.employee_code, details: { role, active, permissions: b.permissions } });
       return publicUser(d.get('SELECT * FROM users WHERE id = ?', t.id)!);
@@ -1126,8 +1060,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const t = d.get('SELECT * FROM users WHERE id = ?', int(req.params.id, 'id'));
     if (!t) throw new ApiError(404, 'Employee not found');
     d.tx(() => {
-      const sh = openShift(d, t.id);
-      if (sh) endShift(d, actor(req), sh, { reason: 'Ended by administrator', review: true });
+      d.run(`UPDATE shifts SET ended_at = ?, end_reason = 'Ended by administrator' WHERE user_id = ? AND ended_at IS NULL`, nowIso(), t.id);
       d.run(`UPDATE sessions SET revoked = 1 WHERE user_id = ? AND app = 'pos'`, t.id);
       audit(d, { userId: getUser(req).id, ip: req.ip, action: 'shift.end_forced', entity: 'user', entityId: t.employee_code });
     });
@@ -1142,26 +1075,6 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       audit: d.all('SELECT * FROM audit_log WHERE user_id = ? ORDER BY id DESC LIMIT 200', id),
       sales: d.get('SELECT COUNT(*) n, COALESCE(SUM(total),0) v FROM sales WHERE user_id = ? AND biz_date = ?', id, bizDate()),
     };
-  });
-
-  // Shift cash records: owner and administrators only.
-  router.get('/api/admin/shifts', device, admin, (req) => {
-    const r = parseRange(req.query);
-    return listShifts(db(), r.from, r.to);
-  });
-  router.post('/api/admin/shifts/:id/review', device, admin, (req) => {
-    const d = db();
-    const id = int(req.params.id, 'id');
-    const note = str(req.body?.note, 'Note', { optional: true, max: 500 });
-    return d.tx(() => {
-      const s = d.get('SELECT * FROM shifts WHERE id = ?', id);
-      if (!s) throw new ApiError(404, 'Shift not found');
-      if (!s.ended_at) throw new ApiError(409, 'This shift is still running');
-      if (s.reviewed_at) throw new ApiError(409, 'This shift has already been reviewed');
-      d.run('UPDATE shifts SET reviewed_by = ?, reviewed_at = ?, review_note = ? WHERE id = ?', getUser(req).id, nowIso(), note, id);
-      audit(d, { userId: getUser(req).id, ip: req.ip, action: 'shift.review', entity: 'shift', entityId: id, details: { note } });
-      return { ok: true };
-    });
   });
 
   // ================================================================== ADMIN: reports, audit, integrity
@@ -1256,9 +1169,9 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     } else if (key === 'security') {
       requireOwner(req);
       const s: SecuritySettings = {
-        posIdleMinutes: int(b.posIdleMinutes, 'Screen lock time', { min: 1, max: 240 }),
+        posIdleMinutes: int(b.posIdleMinutes, 'POS idle lock', { min: 1, max: 240 }),
         adminIdleMinutes: int(b.adminIdleMinutes, 'Dashboard idle logout', { min: 1, max: 240 }),
-        sessionMaxHours: int(b.sessionMaxHours, 'Maximum login length', { min: 1, max: 24 }),
+        sessionMaxHours: int(b.sessionMaxHours, 'Maximum session length', { min: 1, max: 24 }),
         discrepancyAlertPaise: money(b.discrepancyAlertPaise, 'Discrepancy alert', { allowZero: true }),
       };
       value = s;

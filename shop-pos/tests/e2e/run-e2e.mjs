@@ -74,7 +74,6 @@ try {
 
   // ---- 2. Billing screen: log in with employee code + PIN keypad
   const pos = await ctx.newPage();
-  pos.setDefaultTimeout(12000);
   pos.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await pos.goto(base + '/pos');
   await pos.getByPlaceholder('Employee code').fill('OWNER');
@@ -258,128 +257,7 @@ try {
   const ft = await admin.locator('.page table').first().innerText();
   check('Prices and stock saved: Paper plate ₹45 / ₹60 / 40 pcs, bagasse ₹2.50 / 500 pcs', /Paper plate 10 inch[\s\S]*₹45\.00[\s\S]*₹60\.00[\s\S]*40 pcs/.test(ft) && /7" plain bagasse[\s\S]*₹2\.50[\s\S]*500 pcs/.test(ft) && !ft.includes('Not set'), ft.replace(/\s+/g, ' ').slice(0, 300));
 
-  // ---- 14. Screen lock, switching cashier and shift cash records
-  const adminPost = (p, body) => admin.evaluate(async ([u, b]) => (await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessionStorage.getItem('shoppos.admin.token')}` }, body: JSON.stringify(b) })).status, [p, body]);
-  await adminPost('/api/admin/users', { fullName: 'Meena', employeeCode: 'E001', pin: '4826', role: 'cashier' });
-  await adminPost('/api/admin/users', { fullName: 'Kiran', employeeCode: 'E002', pin: '7391', role: 'cashier' });
-  const typePin = async (p, d) => { for (const k of d) await p.getByRole('button', { name: k, exact: true }).click(); };
-  const lockScreen = pos.getByTestId('lock-screen');
-  const addItem = async (name) => { await pos.getByRole('button', { name: /Itemised bill/ }).click(); await pos.getByLabel('Search products').fill(name); await pos.locator('.result').filter({ hasText: name }).waitFor(); await pos.getByLabel('Search products').press('Enter'); await pos.locator('.cart-lines').getByText(name).waitFor(); };
-  const cart = () => pos.locator('.cart-lines').innerText();
-
-  // The owner hands over: Meena starts her shift and counts the open drawer.
-  await pos.getByRole('button', { name: 'Switch cashier' }).click();
-  await pos.getByRole('button', { name: 'Someone else…' }).click();
-  await pos.getByPlaceholder('Employee code').fill('E001');
-  await typePin(pos, '4826');
-  await pos.getByRole('button', { name: 'Switch', exact: true }).click();
-  await pos.getByRole('heading', { name: /Start your shift/ }).waitFor();
-  const startText = await pos.locator('.blocker').innerText();
-  check('A new cashier counts the drawer first, without seeing the expected amount', !/expected|₹\d/i.test(startText) && !(await pos.getByRole('button', { name: /without counting/ }).count()));
-  await pos.screenshot({ path: path.join(shotDir, '11-shift-start.png') });
-  await pos.getByLabel('Cash in the drawer now').fill('11950');
-  await pos.getByLabel('Cash in the drawer now').press('Enter');
-
-  await addItem('Paper plate 10 inch');
-  await pos.getByRole('button', { name: /Quick bill/ }).click();
-  await pos.getByRole('button', { name: /Itemised bill/ }).click();
-  check('Unfinished bill survives moving between Quick and Itemised', (await cart()).includes('Paper plate'));
-  await pos.getByRole('button', { name: 'Lock', exact: true }).click();
-  await lockScreen.waitFor();
-  check('Locked screen covers the bill', !(await pos.locator('body').innerText()).includes('Paper plate'));
-  await pos.screenshot({ path: path.join(shotDir, '12-locked.png') });
-  await pos.reload();
-  await lockScreen.waitFor();
-  check('Reloading the window does not skip the PIN', !(await pos.locator('.cart').count()));
-  await typePin(pos, '9753');
-  await pos.getByRole('button', { name: 'Unlock' }).click();
-  await pos.getByText('Incorrect login details').waitFor();
-  await typePin(pos, '4826');
-  await pos.getByRole('button', { name: 'Unlock' }).click();
-  await pos.getByRole('button', { name: /Itemised bill/ }).waitFor();
-  check('A wrong PIN is refused and the right PIN unlocks', true);
-
-  // Quick switch and back: each cashier keeps their own unfinished bill.
-  await addItem('Paper plate 10 inch');
-  await pos.getByRole('button', { name: 'Switch cashier' }).click();
-  await pos.getByRole('button', { name: 'Someone else…' }).click();
-  await pos.getByPlaceholder('Employee code').fill('E002');
-  await typePin(pos, '7391');
-  await pos.getByRole('button', { name: 'Switch', exact: true }).click();
-  await pos.getByLabel('Cash in the drawer now').fill('11950');
-  await pos.getByLabel('Cash in the drawer now').press('Enter');
-  await pos.getByRole('button', { name: /Itemised bill/ }).click();
-  check('The next cashier starts with an empty bill', !(await cart()).includes('Paper plate'));
-  await addItem('Basmati Rice 5kg');
-  await pos.getByRole('button', { name: 'Switch cashier' }).click();
-  await lockScreen.waitFor();
-  await pos.getByRole('button', { name: 'Meena' }).click();
-  await pos.screenshot({ path: path.join(shotDir, '13-switch-cashier.png') });
-  await typePin(pos, '4826');
-  await pos.getByRole('button', { name: 'Switch', exact: true }).click();
-  await pos.locator('.cart-lines').getByText('Paper plate').waitFor();
-  check('Switching back takes only a name and PIN, and her unfinished bill is there', !(await cart()).includes('Basmati'));
-  await pos.screenshot({ path: path.join(shotDir, '14-back-on-billing.png') });
-
-  // Locking while a sale is being saved: saved once, and the bill does not come back.
-  let release;
-  const held = new Promise((r) => { release = r; });
-  await pos.route('**/api/pos/sales', async (route) => { await held; await route.continue(); });
-  await pos.getByRole('button', { name: /Complete sale/ }).click();
-  await pos.getByRole('button', { name: 'Lock', exact: true }).click();
-  await lockScreen.waitFor();
-  await typePin(pos, '4826');
-  await pos.getByRole('button', { name: 'Unlock' }).click();
-  const savedSale = pos.waitForResponse((r) => r.url().endsWith('/api/pos/sales'));
-  await pos.locator('.cart-lines').getByText('Paper plate').waitFor();
-  release();
-  await savedSale;
-  await pos.locator('.cart-lines').getByText('Paper plate').waitFor({ state: 'detached', timeout: 10000 });
-  await pos.unroute('**/api/pos/sales');
-  check('A sale saved while the screen was locked clears its bill afterwards', true);
-
-  // Inactivity: use a second window with a clock the test can move.
-  const pos2 = await ctx.newPage();
-  await pos2.clock.install();
-  await pos2.goto(base + '/pos');
-  await pos2.getByPlaceholder('Employee code').fill('E002');
-  await typePin(pos2, '7391');
-  await pos2.getByRole('button', { name: 'Start billing' }).click();
-  await pos2.getByLabel('Bill amount').fill('77');
-  await pos2.clock.runFor(14 * 60_000);
-  const early = await pos2.getByTestId('lock-screen').count();
-  await pos2.clock.runFor(70_000);
-  await pos2.getByTestId('lock-screen').waitFor();
-  check('Screen locks by itself after 15 minutes, not after 14', early === 0);
-  await typePin(pos2, '7391');
-  await pos2.getByRole('button', { name: 'Unlock' }).click();
-  await pos2.getByLabel('Bill amount').waitFor();
-  check('After the automatic lock the typed amount is still there', (await pos2.getByLabel('Bill amount').inputValue()).startsWith('77'));
-  await pos2.close();
-
-  // End of shift: blind count, own summary; the owner sees the difference.
-  await pos.getByRole('button', { name: 'End shift' }).click();
-  const edlg = pos.getByRole('dialog');
-  await edlg.getByLabel('Number of 500 rupee notes').fill('24');
-  const before = await edlg.innerText();
-  await pos.screenshot({ path: path.join(shotDir, '15-end-shift.png') });
-  await edlg.getByRole('button', { name: 'Continue' }).click();
-  await edlg.getByRole('button', { name: /Yes, end shift with ₹12,000/ }).click();
-  const sum = (await pos.getByTestId('shift-summary').innerText()).replace(/\s+/g, ' ');
-  check('Cashier sees own totals and count, never the expected cash', /Bills 1 Sales ₹60\.00/.test(sum) && /Closing count ₹12,000\.00/.test(sum) && !/expected in|difference/i.test(sum) && !/Difference/.test(before), sum);
-  await pos.screenshot({ path: path.join(shotDir, '16-shift-summary.png') });
-  await pos.getByRole('button', { name: 'Done' }).click();
-  await pos.getByTestId('login-screen').waitFor();
-  await admin.getByRole('button', { name: 'Shifts', exact: true }).click();
-  const shiftRow = admin.locator('tr').filter({ hasText: 'Meena' });
-  await shiftRow.waitFor();
-  const st = (await shiftRow.innerText()).replace(/\s+/g, ' ');
-  check('Owner sees opening and closing cash, expected cash and the difference', st.includes('₹11,950.00') && st.includes('₹12,000.00') && /Ended/.test(st), st);
-  await admin.screenshot({ path: path.join(shotDir, '17-owner-shifts.png') });
-
-  // Wrong PINs and locked logins answer 401 on purpose; the browser logs those as failed requests.
-  const pageErrors = errors.filter((e) => !/status of 401/.test(e));
-  check('No page errors in the browser console', pageErrors.length === 0, pageErrors.slice(0, 3).join(' | '));
+  check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (e) {
   console.error('E2E aborted:', e);

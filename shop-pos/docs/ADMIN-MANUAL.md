@@ -90,23 +90,10 @@ Add employees (name, code, PIN, role). Choose permissions for each cashier: item
 requests, reprinting, opening/closing the drawer, cash payouts, viewing stock. You can reset a PIN, unlock a locked
 account, end a forgotten shift, disable an employee (their history stays) and view their activity and attendance.
 
-## Shifts
-**Shifts** lists every shift with opening and closing count, bills, sales and the expected cash and difference. Click one for
-cash/UPI/card, discounts, refunds and payouts. Only the owner and administrators see this page.
-- Cashiers count the drawer when a shift starts and ends, without being told the expected amount. Switching cashier does not
-  need a count. If two cashiers share a drawer, a difference belongs to the **drawer**, not to one person.
-- **Needs review**: the shift ended without a count, was ended by an administrator, or was forgotten (it is closed at the last
-  activity when that employee next logs in on a later day). Check it and press **Mark as reviewed**.
-- An ended shift cannot be changed. Refunds approved after it ended are in the refund report, not in that shift.
-- **Not recorded**: shifts from before this version, which had times only. Shifts running during the update are ended by it.
-- The owner may skip the count on the billing screen; the shift then shows *Not counted*.
-- A cashier's payout larger than the expected cash is accepted (refusing it would reveal the amount) and raises an alert in
-  the audit log.
-
 ## Reports and exports
 Daily / weekly / monthly / yearly sales, transactions, employee performance, payment methods, expenses, cash
-sessions, inventory valuation, stock movements, refunds, GST summary (CGST/SGST/IGST by rate and HSN), shift cash
-records, attendance and audit log. Export each as **PDF, Excel (.xlsx), CSV**, or print. Exports protect against spreadsheet formula injection.
+sessions, inventory valuation, stock movements, refunds, GST summary (CGST/SGST/IGST by rate and HSN), attendance
+and audit log. Export each as **PDF, Excel (.xlsx), CSV**, or print. Exports protect against spreadsheet formula injection.
 
 ## Audit & security
 Every important action (logins, sales, refunds, cash movements, setting changes, backups…) is written to an audit
@@ -127,12 +114,12 @@ log that cannot be edited. Bills and the audit log are linked by a tamper‑evid
   shop's UPI app or soundbox before pressing Complete.
 - **Counters & devices** – counters (registers), *Connect a new computer* (pairing code), rename or remove devices.
 - **Backups** – see [Backup and recovery](BACKUP-AND-RECOVERY.md).
-- **Security** – screen lock (15 minutes, PIN resumes) and login expiry (12 hours) as separate settings, dashboard sign‑out time, discrepancy alert limit (owner only), change your
+- **Security** – screen lock and sign‑out times, maximum session length, discrepancy alert limit (owner only), change your
   password, and (owner) create a new **recovery key** for a forgotten owner password.
 - **Network & about** – server address for counters, data folder, version.
 
 ## Daily routine (suggested)
 1. Morning: counters open drawers with the counted opening cash.
 2. During the day: check Approvals when the badge shows a number.
-3. Evening: each cashier **ends the shift** with a count, the last one also closes the drawer; review Shifts and Cash & drawers.
+3. Evening: each counter **closes the drawer** with a count; review discrepancies on Cash & drawers.
 4. Weekly: copy the latest backup to a USB drive (Settings → Backups → Download).

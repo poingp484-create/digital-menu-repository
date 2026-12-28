@@ -15,7 +15,7 @@ export interface Bootstrap {
   paymentMethods: PaymentMethod[];
   upi: { upiId: string; payeeName: string; qrOnScreen: boolean; qrOnBill: boolean; printReceiptAfterQrBill: boolean };
   drawer: { open: boolean; openedAt?: string; openedBy?: string };
-  shift: { id: number; started_at: string; opening_done: boolean } | null;
+  shift: any;
   idleMinutes: number;
 }
 

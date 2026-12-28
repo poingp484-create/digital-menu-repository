@@ -15,7 +15,6 @@ const LIST: [string, string, string][] = [
   ['stock-movements', 'Stock movements', 'Purchases, sales, returns and adjustments'],
   ['refunds', 'Refunds & cancellations', 'Requests, approvals and rejections'],
   ['gst', 'GST summary', 'Taxable value and CGST/SGST/IGST by HSN and rate'],
-  ['shifts', 'Shift cash records', 'Opening and closing counts, totals and differences per shift'],
   ['attendance', 'Attendance', 'Shift start and end times'],
   ['audit', 'Audit log', 'Every recorded action'],
 ];
