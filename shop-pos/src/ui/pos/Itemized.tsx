@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Field, MoneyInput, Modal, errMsg, toast } from '../lib/components';
 import { DiscountField, PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, useBillDiscount, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, usePos } from './context';
+import { useDraft } from './drafts';
 import { LastBill } from './QuickBill';
 import { calcBill, spreadBillDiscount, type LineInput } from '../../shared/billing';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
@@ -25,16 +26,16 @@ export function Itemized({ lastSale }: { lastSale: any }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [sel, setSel] = useState(0);
-  const [lines, setLines] = useState<CartLine[]>([]);
+  const [lines, setLines] = useDraft<CartLine[]>(boot.user.id, 'itemized.lines', []);
   const [custom, setCustom] = useState(false);
-  const [customer, setCustomer] = useState({ name: '', phone: '', gstin: '' });
-  const [interstate, setInterstate] = useState(false);
+  const [customer, setCustomer] = useDraft(boot.user.id, 'itemized.customer', { name: '', phone: '', gstin: '' });
+  const [interstate, setInterstate] = useDraft(boot.user.id, 'itemized.interstate', false);
   const [showCustomer, setShowCustomer] = useState(false);
   const [split, setSplit] = useState(false);
-  const pay = usePaymentState();
+  const pay = usePaymentState('itemized');
   const searchRef = useRef<HTMLInputElement>(null);
   const paidRef = useRef<HTMLInputElement>(null);
-  const { submit, busy } = useSubmitSale();
+  const { submit, busy } = useSubmitSale('itemized');
   const gst = boot.shop.gstRegistered;
 
   useEffect(() => { searchRef.current?.focus(); }, []);
@@ -74,7 +75,7 @@ export function Itemized({ lastSale }: { lastSale: any }) {
     try { add(await posApi.get(`/api/pos/products/barcode/${encodeURIComponent(code)}`)); } catch (e) { toast(errMsg(e), 'error'); setQ(''); }
   };
 
-  const disc = useBillDiscount();
+  const disc = useBillDiscount('itemized');
   const bill = useMemo(() => {
     const inputs: LineInput[] = [];
     for (const l of lines) {

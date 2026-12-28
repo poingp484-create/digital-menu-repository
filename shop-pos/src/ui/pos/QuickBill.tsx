@@ -2,23 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import { MoneyInput, toast } from '../lib/components';
 import { DiscountField, PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, useBillDiscount, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, printSale, usePos } from './context';
+import { useDraft } from './drafts';
 import { formatINR } from '../../shared/money';
 import { fmtTime } from '../lib/api';
 
 /** Fast billing: type the bill amount, what the customer paid, and the change is shown instantly. */
 export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill: () => void }) {
   const { boot, can } = usePos();
-  const [amount, setAmount] = useState<number | null>(null);
-  const disc = useBillDiscount();
+  const [amount, setAmount] = useDraft<number | null>(boot.user.id, 'quick.amount', null);
+  const disc = useBillDiscount('quick');
   const discount = disc.paise(amount);
   // What the customer pays: the bill amount less any discount.
   const toPay = amount && discount < amount ? amount - discount : amount && discount === 0 ? amount : null;
   const [split, setSplit] = useState(false);
   const [recent, setRecent] = useState<any[]>([]);
-  const pay = usePaymentState();
+  const pay = usePaymentState('quick');
   const amountRef = useRef<HTMLInputElement>(null);
   const paidRef = useRef<HTMLInputElement>(null);
-  const { submit, busy } = useSubmitSale();
+  const { submit, busy } = useSubmitSale('quick');
 
   const loadRecent = () => posApi.get('/api/pos/sales/mine').then((r) => setRecent(r.slice(0, 6))).catch(() => {});
   useEffect(() => { loadRecent(); }, [lastSale]);

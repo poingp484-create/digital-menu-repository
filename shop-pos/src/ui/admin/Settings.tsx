@@ -329,9 +329,9 @@ function SecurityTab({ v, reload }: { v: any; reload: () => void }) {
         <h3>Sessions and alerts</h3>
         {!owner && <p className="small muted">Only the owner can change these.</p>}
         <div className="settings-grid">
-          <Field label="Lock billing screen after inactivity (minutes)"><input className="input" type="number" disabled={!owner} value={f.posIdleMinutes} onChange={(e) => setF({ ...f, posIdleMinutes: Number(e.target.value) })} /></Field>
+          <Field label="Lock billing screen after inactivity (minutes, PIN resumes)"><input className="input" type="number" disabled={!owner} value={f.posIdleMinutes} onChange={(e) => setF({ ...f, posIdleMinutes: Number(e.target.value) })} /></Field>
           <Field label="Sign out of dashboard after inactivity (minutes)"><input className="input" type="number" disabled={!owner} value={f.adminIdleMinutes} onChange={(e) => setF({ ...f, adminIdleMinutes: Number(e.target.value) })} /></Field>
-          <Field label="Maximum login length (hours)"><input className="input" type="number" disabled={!owner} value={f.sessionMaxHours} onChange={(e) => setF({ ...f, sessionMaxHours: Number(e.target.value) })} /></Field>
+          <Field label="Login expires after (hours, even when in use)"><input className="input" type="number" disabled={!owner} value={f.sessionMaxHours} onChange={(e) => setF({ ...f, sessionMaxHours: Number(e.target.value) })} /></Field>
           <Field label="Raise an alert when cash differs by at least"><MoneyInput value={f.discrepancyAlertPaise} onChange={(x) => setF({ ...f, discrepancyAlertPaise: x ?? 0 })} disabled={!owner} /></Field>
         </div>
         {owner && <div><button className="btn primary" onClick={() => saveSection('security', f, reload)}>Save</button></div>}

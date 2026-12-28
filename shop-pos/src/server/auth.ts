@@ -1,7 +1,7 @@
 import type { Db, Row, SecuritySettings } from './db';
 import { DEFAULT_SECURITY, nowIso } from './db';
 import { ApiError, type Req } from './http';
-import { sha256 } from './security';
+import { audit, sha256 } from './security';
 import { hasPermission, isAdminRole, type Permission, type Role } from '../shared/permissions';
 
 export interface AuthUser {
@@ -54,8 +54,13 @@ export function deviceMiddleware(db: () => Db) {
   };
 }
 
-/** Validates the session token, enforces idle timeout and absolute expiry. */
-export function sessionMiddleware(db: () => Db, app: 'pos' | 'admin') {
+/**
+ * Validates the session token. Two separate limits:
+ * - every login expires for good after the maximum login length;
+ * - inactivity only LOCKS a billing session (the PIN resumes it), while it signs the dashboard out.
+ * `allowLocked` is for the few requests a locked screen may make (unlock, log out).
+ */
+export function sessionMiddleware(db: () => Db, app: 'pos' | 'admin', opts: { allowLocked?: boolean } = {}) {
   return (req: Req) => {
     const d = db();
     const auth = String(req.headers['authorization'] ?? '');
@@ -67,7 +72,8 @@ export function sessionMiddleware(db: () => Db, app: 'pos' | 'admin') {
     const sec = d.getSetting<SecuritySettings>('security', DEFAULT_SECURITY);
     const now = Date.now();
     const idleMin = app === 'pos' ? sec.posIdleMinutes : sec.adminIdleMinutes;
-    if (now > Date.parse(s.expires_at) || now - Date.parse(s.last_seen_at) > idleMin * 60_000) {
+    const idle = now - Date.parse(s.last_seen_at) > idleMin * 60_000;
+    if (now > Date.parse(s.expires_at) || (app === 'admin' && idle)) {
       d.run('UPDATE sessions SET revoked = 1 WHERE token_hash = ?', s.token_hash);
       throw new ApiError(401, 'Your session expired. Please log in again.', 'session_expired');
     }
@@ -77,8 +83,14 @@ export function sessionMiddleware(db: () => Db, app: 'pos' | 'admin') {
     if (req.ctx.device && s.device_id && s.device_id !== req.ctx.device.id) {
       throw new ApiError(401, 'This session belongs to another device', 'unauthenticated');
     }
-    // Activity pings (e.g. dashboard auto-refresh) do not count as user activity.
-    if (req.headers['x-background'] !== '1') d.run('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?', nowIso(), s.token_hash);
+    if (app === 'pos' && idle && !s.locked_at) {
+      s.locked_at = nowIso();
+      d.run('UPDATE sessions SET locked_at = ? WHERE token_hash = ?', s.locked_at, s.token_hash);
+      audit(d, { userId: s.user_id, deviceId: s.device_id, ip: req.ip, action: 'auth.lock', details: { auto: true } });
+    }
+    if (s.locked_at && !opts.allowLocked) throw new ApiError(401, 'The screen is locked. Enter your PIN to continue.', 'session_locked');
+    // Activity pings (e.g. dashboard auto-refresh) do not count as user activity, and neither does a locked screen.
+    if (req.headers['x-background'] !== '1' && !s.locked_at) d.run('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?', nowIso(), s.token_hash);
     req.ctx.user = userFromRow(u);
     req.ctx.sessionHash = s.token_hash;
   };

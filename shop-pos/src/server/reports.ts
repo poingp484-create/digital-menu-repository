@@ -3,6 +3,7 @@ import type { Db, Row } from './db';
 import { bizDate } from './db';
 import { ApiError } from './http';
 import { cashBreakdown } from './services';
+import { listShifts } from './shifts';
 import type { Column, Report } from './exporters';
 
 export interface Range {
@@ -168,6 +169,7 @@ export const REPORT_TYPES: Record<string, string> = {
   'stock-movements': 'Stock movements',
   refunds: 'Refunds & cancellations',
   gst: 'GST summary',
+  shifts: 'Shift cash records',
   attendance: 'Attendance',
   audit: 'Audit log',
 };
@@ -324,6 +326,20 @@ export function buildReport(db: Db, type: string, r: Range, q: URLSearchParams):
         columns: [c('hsn', 'HSN/SAC'), c('rate', 'Rate %', 'number'), c('taxable', 'Taxable value', 'money'), c('cgst', 'CGST', 'money'), c('sgst', 'SGST', 'money'), c('igst', 'IGST', 'money'), c('tax', 'Total tax', 'money'), c('total', 'Invoice value', 'money')],
         rows,
         summary: [{ label: 'Taxable value', value: sum('taxable'), type: 'money' }, { label: 'CGST', value: sum('cgst'), type: 'money' }, { label: 'SGST', value: sum('sgst'), type: 'money' }, { label: 'IGST', value: sum('igst'), type: 'money' }, { label: 'Note', value: 'Refunds are not deducted here; see the refunds report for credit notes.' }],
+      };
+    }
+    case 'shifts': {
+      const rows = listShifts(db, r.from, r.to).reverse();
+      const sum = (k: string) => rows.reduce((a, x) => a + (x[k] ?? 0), 0);
+      return {
+        ...base,
+        columns: [c('full_name', 'Employee'), c('register', 'Counter'), c('started_at', 'Start', 'datetime'), c('ended_at', 'End', 'datetime'), c('status', 'Status'),
+          c('opening_cash', 'Opening count', 'money'), c('opening_expected', 'Opening expected', 'money'), c('bills', 'Bills', 'number'), c('sales_total', 'Sales', 'money'),
+          c('cash_sales', 'Cash', 'money'), c('upi_sales', 'UPI', 'money'), c('card_sales', 'Card', 'money'), c('other_sales', 'Other', 'money'), c('discounts', 'Discounts', 'money'),
+          c('refunds', 'Refunds', 'money'), c('payouts', 'Paid out', 'money'), c('closing_cash', 'Closing count', 'money'), c('closing_expected', 'Closing expected', 'money'),
+          c('closing_difference', 'Difference', 'money'), c('end_reason', 'Ended')],
+        rows,
+        summary: [{ label: 'Shifts', value: rows.length, type: 'number' }, { label: 'Bills', value: sum('bills'), type: 'number' }, { label: 'Sales', value: sum('sales_total'), type: 'money' }],
       };
     }
     case 'attendance': {

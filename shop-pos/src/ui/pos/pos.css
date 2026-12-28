@@ -67,3 +67,20 @@
 .upi-panel { display: flex; gap: 16px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
 .upi-qr { padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; cursor: zoom-in; line-height: 0; flex: none; }
 .upi-qr svg { display: block; border-radius: 8px; }
+
+/* Names on the lock / switch cashier screen */
+.staff-list { display: flex; flex-wrap: wrap; gap: 8px; max-height: 150px; overflow: auto; }
+.staff { height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: #fafbfc; font-weight: 560; cursor: pointer; }
+.staff:hover { background: var(--navy-50); }
+.staff.on { background: var(--navy-700); border-color: var(--navy-700); color: #fff; }
+.staff.other { border-style: dashed; color: var(--muted); }
+
+/* The top bar never pushes buttons off the screen: long names are shortened first. */
+.pos-top .who { min-width: 90px; flex-shrink: 1; }
+.pos-top .who span, .pos-top .pill .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-top .pill, .pos-top .meta { white-space: nowrap; }
+.pos-top .pill, .pos-top .dot, .pos-top .brand-mark, .pos-top > .meta { flex-shrink: 0; }
+.pos-top .pill .clip { max-width: 110px; }
+.pos-top .tbtn { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 1500px) { .pos-top { gap: 8px; } .pos-top kbd { display: none; } .pos-top .tbtn { padding: 0 9px; } }
+@media (max-width: 1200px) { .pos-top { gap: 5px; padding: 0 8px; } .pos-top .tbtn { padding: 0 6px; font-size: 12px; } .pos-top > .meta { display: none; } .pos-top .pill { padding: 0 7px; } .pos-top .pill .clip { max-width: 60px; } }

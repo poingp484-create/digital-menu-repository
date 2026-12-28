@@ -9,11 +9,13 @@ What protects your money records, and the limits you should know.
   passwords) are refused.
 - **Lockout**: 5 wrong attempts lock the account for 5 minutes. A computer with 25 failed attempts in 10 minutes is blocked
   for 10 minutes.
-- **Sessions** expire after inactivity (billing screen locks after 10 minutes, dashboard signs out after 15 minutes by default)
-  and after a maximum of 12 hours. Session tokens are random and stored on the server only as hashes.
+- **Inactivity lock and login expiry are separate.** After 15 minutes without use the billing screen locks and only the PIN
+  resumes it; the server refuses every request of a locked login. Every login also ends for good 12 hours after it began;
+  unlocking does not extend that. The dashboard signs out after 15 minutes without use. Session tokens are random and stored on the server only as hashes.
 - **Roles enforced by the server**: every request is checked on the server. A cashier's login can never reach dashboard
   data even if someone edits the web page or calls the API directly (this is covered by automated tests).
 - Cashiers cannot see shop totals, other employees' bills, profit or reports. They can only see their own bills.
+  Cost prices and expected cash are not sent to a cashier's billing screen at all.
 
 ## Devices
 - Only the main computer and **paired** counter computers can use ShopPOS. Pairing uses a one‑time 6‑digit code valid for

@@ -7,17 +7,41 @@ import { hasPermission, isAdminRole, type Permission, type Role } from '../../sh
 import { QuickBill } from './QuickBill';
 import { Itemized } from './Itemized';
 import { CloseDrawer, DrawerOpenPanel, MyBills, Payout, RefundDialog } from './dialogs';
-import { fmtTime } from '../lib/api';
+import { LoginScreen, type LockedUser } from './LoginScreen';
+import { EndShift, ShiftOpeningPanel } from './ShiftDialogs';
+import { clearDrafts, useDraft } from './drafts';
 
 type Screen = 'loading' | 'offline' | 'unpaired' | 'login' | 'main';
+
+// Remembers a lock across a reload of the window, so reloading never skips the PIN.
+const LOCK_KEY = 'shoppos.pos.locked';
+const readLock = (): LockedUser | null => { try { return JSON.parse(sessionStorage.getItem(LOCK_KEY) ?? 'null'); } catch { return null; } };
 
 export function PosApp() {
   const [screen, setScreen] = useState<Screen>('loading');
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [message, setMessage] = useState('');
+  const [locked, setLockedState] = useState<LockedUser | null>(readLock);
+  const [switching, setSwitching] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const cashier = useRef<LockedUser | null>(readLock());
+
+  const setLocked = useCallback((u: LockedUser | null) => {
+    if (u) sessionStorage.setItem(LOCK_KEY, JSON.stringify(u)); else sessionStorage.removeItem(LOCK_KEY);
+    setLockedState(u);
+  }, []);
+
+  /** Covers the billing screen; the unfinished bill is kept for this cashier. */
+  const showLock = useCallback((msg: string, sw = false) => {
+    setBoot(null);
+    setMessage(msg);
+    setSwitching(sw);
+    setLocked(cashier.current);
+    setScreen('login');
+  }, [setLocked]);
 
   const load = useCallback(async () => {
-    if (!posApi.token) {
+    if (!posApi.token || readLock()) {
       try {
         await posApi.get('/api/health');
         setScreen('login');
@@ -28,32 +52,49 @@ export function PosApp() {
       return;
     }
     try {
-      setBoot(await posApi.get<Bootstrap>('/api/pos/bootstrap'));
+      const b = await posApi.get<Bootstrap>('/api/pos/bootstrap');
+      cashier.current = { employeeCode: b.user.employeeCode, fullName: b.user.fullName };
+      setBoot(b);
+      setPrinting(true);
       setScreen('main');
     } catch (e: any) {
       if (e.code === 'offline') { setMessage(e.message); setScreen('offline'); }
       else if (e.code === 'device_not_paired') { setMessage(e.message); setScreen('unpaired'); }
-      else { posApi.setToken(null); setScreen('login'); }
+      else if (e.status !== 401) { posApi.setToken(null); setScreen('login'); } // 401 is handled below
     }
   }, []);
 
   useEffect(() => {
-    load();
     posApi.onAuthError((e) => {
-      posApi.setToken(null);
-      setBoot(null);
-      if (e.code === 'device_not_paired') { setMessage(e.message); setScreen('unpaired'); }
-      else { setMessage(e.message); setScreen('login'); }
+      if (e.code === 'device_not_paired') { posApi.setToken(null); setBoot(null); setMessage(e.message); setScreen('unpaired'); return; }
+      // A locked login resumes with the PIN; an expired or ended one needs a new login (same screen, same PIN).
+      if (e.code !== 'session_locked') posApi.setToken(null);
+      showLock(e.code === 'session_locked' ? '' : e.message);
     });
-  }, [load]);
+    load();
+  }, [load, showLock]);
+
+  // Billing keeps its receipt printer connected, also while the screen is locked or the cashier changes.
+  usePrinters();
+  const printer = defaultPrinter();
+  const printerKey = printing && printer ? JSON.stringify(printer) : '';
+  useEffect(() => {
+    if (!printing) return;
+    keepPrinterConnected(printer);
+    return () => keepPrinterConnected(null);
+  }, [printing, printerKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
       {screen === 'loading' && <div className="center-screen"><Spinner /></div>}
       {screen === 'offline' && <Offline message={message} onRetry={load} />}
       {screen === 'unpaired' && <Unpaired message={message} />}
-      {screen === 'login' && <Login message={message} onLoggedIn={() => { setMessage(''); load(); }} />}
-      {screen === 'main' && boot && <Main boot={boot} reload={load} onLocked={(m) => { posApi.setToken(null); setMessage(m); setScreen('login'); }} />}
+      {screen === 'login' && <LoginScreen key={`${locked?.employeeCode ?? ''}-${switching}`} message={message} locked={locked} switching={switching}
+        onLoggedIn={() => { setMessage(''); setSwitching(false); setLocked(null); load(); }} />}
+      {screen === 'main' && boot && <Main key={boot.user.id} boot={boot} reload={load}
+        onLock={(m, sw) => { posApi.post('/api/auth/pos-lock', { auto: !!m }).catch(() => {}); showLock(m, sw); }}
+        onOver={() => { clearDrafts(boot.user.id); posApi.setToken(null); cashier.current = null; }}
+        onEnded={() => { setBoot(null); setLocked(null); setSwitching(false); setMessage(''); setScreen('login'); }} />}
       <Toasts />
       <DeviceChoosers />
     </>
@@ -94,104 +135,37 @@ function Unpaired({ message }: { message: string }) {
   );
 }
 
-function Login({ message, onLoggedIn }: { message: string; onLoggedIn: () => void }) {
-  const [code, setCode] = useState('');
-  const [pin, setPin] = useState('');
-  const [err, setErr] = useState(message);
-  const [busy, setBusy] = useState(false);
-  const [shop, setShop] = useState('');
-  const codeRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { posApi.get('/api/health').then((h) => setShop(h.shopName)).catch(() => {}); }, []);
-
-  const submit = async (p = pin) => {
-    if (!code.trim() || p.length < 4) return;
-    setBusy(true);
-    setErr('');
-    try {
-      const r = await posApi.post('/api/auth/pos-login', { employeeCode: code.trim(), pin: p });
-      posApi.setToken(r.token);
-      onLoggedIn();
-    } catch (e) {
-      setErr(errMsg(e));
-      setPin('');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const press = (k: string) => {
-    if (k === '⌫') setPin((p) => p.slice(0, -1));
-    else if (k === 'C') setPin('');
-    else setPin((p) => (p.length < 8 ? p + k : p));
-  };
-
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (document.activeElement === codeRef.current) return;
-      if (/^\d$/.test(e.key)) press(e.key);
-      else if (e.key === 'Backspace') press('⌫');
-      else if (e.key === 'Enter') submit();
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  });
-
-  return (
-    <div className="auth-wrap">
-      <div className="auth-card" style={{ width: 380 }}>
-        <Brand sub={shop ? `${shop} · Billing` : 'Billing'} />
-        <div>
-          <h2>Employee login</h2>
-          <p className="small muted">Enter your employee code, then your PIN.</p>
-        </div>
-        {err && <div className="alert error">{err}</div>}
-        <input ref={codeRef} className="input" style={{ height: 44, fontSize: 18, textTransform: 'uppercase' }} placeholder="Employee code" autoFocus value={code}
-          onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); codeRef.current?.blur(); } }} aria-label="Employee code" />
-        <div className="pin-dots" aria-label="PIN">{Array.from({ length: Math.max(4, pin.length) }, (_, i) => <span key={i} className={i < pin.length ? 'on' : ''} />)}</div>
-        <div className="keypad">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map((k) => <button key={k} onClick={() => press(k)} aria-label={k === '⌫' ? 'Backspace' : k}>{k}</button>)}
-        </div>
-        <button className="btn primary lg block" disabled={busy || !code || pin.length < 4} onClick={() => submit()}>{busy ? 'Checking…' : 'Start billing'}</button>
-      </div>
-    </div>
-  );
-}
-
-function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promise<void>; onLocked: (msg: string) => void }) {
-  const [mode, setMode] = useState<'quick' | 'itemized'>('quick');
+function Main({ boot, reload, onLock, onOver, onEnded }: { boot: Bootstrap; reload: () => Promise<void>; onLock: (msg: string, switching?: boolean) => void; onOver: () => void; onEnded: () => void }) {
+  const [mode, setMode] = useDraft<'quick' | 'itemized'>(boot.user.id, 'mode', 'quick');
   const [dialog, setDialog] = useState<null | 'bills' | 'refund' | 'close' | 'payout' | 'printer' | 'endshift'>(null);
   const [clock, setClock] = useState(new Date());
-  const [lastSale, setLastSale] = useState<any>(null);
+  const [lastSale, setLastSale] = useDraft<any>(boot.user.id, 'lastSale', null);
   const [refundSale, setRefundSale] = useState<any>(null);
   const printers = usePrinters();
   const printer = defaultPrinter();
-  // Billing keeps its receipt printer connected (connects on start, reconnects by itself if the link drops).
-  const printerKey = printer ? JSON.stringify(printer) : '';
-  useEffect(() => {
-    keepPrinterConnected(printer);
-    return () => keepPrinterConnected(null);
-  }, [printerKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const role = boot.user.role as Role;
   const can = (p: string) => hasPermission(role, boot.user.permissions, p as Permission);
 
   useEffect(() => { const t = setInterval(() => setClock(new Date()), 15000); return () => clearInterval(t); }, []);
 
-  // Lock the terminal after the configured idle time (the server enforces the same limit).
+  // Lock the screen after the configured time without use (the server enforces the same limit). While the cashier
+  // is active, the server is told about once a minute, so typing alone also counts as use.
+  const lockRef = useRef(onLock);
+  lockRef.current = onLock;
   useEffect(() => {
     let last = Date.now();
+    let told = last;
     const bump = () => { last = Date.now(); };
     const evs = ['keydown', 'mousedown', 'touchstart', 'wheel'];
     evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const t = setInterval(() => {
-      if (Date.now() - last > boot.idleMinutes * 60_000) {
-        posApi.post('/api/auth/pos-logout').catch(() => {});
-        onLocked('Locked after inactivity. Log in again to continue.');
-      }
-    }, 10_000);
+      const now = Date.now();
+      if (now - last > boot.idleMinutes * 60_000) lockRef.current('Locked after inactivity. Your unfinished bill is kept.');
+      else if (last > told && now - told > Math.min(60_000, boot.idleMinutes * 15_000)) { told = now; posApi.post('/api/auth/pos-ping').catch(() => {}); }
+    }, 5_000);
     return () => { clearInterval(t); evs.forEach((e) => window.removeEventListener(e, bump)); };
-  }, [boot.idleMinutes, onLocked]);
+  }, [boot.idleMinutes]);
 
-  // Keep the session alive while the cashier is actively working (server idle timer).
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (dialog) return;
@@ -216,11 +190,6 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
     if (p?.autoPrint && !opts?.skipAutoPrint) void printSale(sale.id, { quietIfNoPrinter: true });
   }, []);
 
-  const lock = () => {
-    posApi.post('/api/auth/pos-logout').catch(() => {});
-    onLocked('');
-  };
-
   const pst = printerStatus(printer);
   const isAdmin = isAdminRole(role);
 
@@ -229,6 +198,8 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
     body = <div className="blocker"><div className="panel panel-b col"><h2>No counter assigned</h2><p className="muted">This computer is not assigned to a counter. Ask the owner to assign it in Dashboard → Settings → Counters & devices.</p></div></div>;
   } else if (!boot.drawer.open) {
     body = <DrawerOpenPanel onOpened={reload} />;
+  } else if (boot.shift && !boot.shift.opening_done) {
+    body = <ShiftOpeningPanel onDone={reload} />;
   } else {
     body = (
       <>
@@ -248,13 +219,13 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
       <div className="pos">
         <div className="pos-top">
           <div className="brand-mark">S</div>
-          <div className="col" style={{ gap: 0 }}>
+          <div className="col who" style={{ gap: 0 }}>
             <span className="shop">{boot.shop.name}</span>
             <span className="meta">{boot.register?.name ?? 'No counter'} · {boot.user.fullName} ({boot.user.employeeCode})</span>
           </div>
           <div className="spacer" />
           <button className="pill" onClick={() => (pst.s === 'connected' || pst.s === 'ready' ? setDialog('printer') : reconnectPrinter())} title="Printer (F8 to reconnect)">
-            <StatusDot p={printer} /> {printer ? `${printer.name} (${printer.width} mm): ${statusLabel(printer)}` : 'Set up printer'}
+            <StatusDot p={printer} /> <span className="clip">{printer ? printer.name : 'Set up printer'}</span>{printer && <span>({printer.width} mm): {statusLabel(printer)}</span>}
           </button>
           <span className="pill" style={{ cursor: 'default' }}><span className={`dot ${boot.drawer.open ? 'green' : 'red'}`} />Drawer {boot.drawer.open ? 'open' : 'closed'}</span>
           <span className="meta">{clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
@@ -262,7 +233,8 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
           {can('pos.refund_request') && <button className="tbtn" onClick={() => { setRefundSale(null); setDialog('refund'); }}>Refund</button>}
           {boot.drawer.open && can('pos.cash_payout') && <button className="tbtn" onClick={() => setDialog('payout')}>Pay out</button>}
           {boot.drawer.open && can('pos.drawer_close') && <button className="tbtn" onClick={() => setDialog('close')}>Close drawer</button>}
-          <button className="tbtn" onClick={lock} title="Lock this terminal; your shift continues">Lock</button>
+          <button className="tbtn" onClick={() => onLock('', true)} title="Another cashier takes over; your shift and unfinished bill are kept">Switch cashier</button>
+          <button className="tbtn" onClick={() => onLock('')} title="Lock this screen; your shift continues">Lock</button>
           <button className="tbtn" onClick={() => setDialog('endshift')}>End shift</button>
         </div>
         <div className="pos-body">{body}</div>
@@ -272,17 +244,7 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
       {dialog === 'close' && <CloseDrawer onClose={() => setDialog(null)} onClosed={() => { setDialog(null); reload(); }} />}
       {dialog === 'payout' && <Payout onClose={() => setDialog(null)} />}
       {dialog === 'printer' && <Modal title="Receipt printer" size="wide" onClose={() => setDialog(null)}><PrinterSetup /></Modal>}
-      {dialog === 'endshift' && (
-        <Modal title="End your shift?" size="narrow" onClose={() => setDialog(null)} footer={<>
-          <button className="btn" onClick={() => setDialog(null)}>Cancel</button>
-          <button className="btn primary" onClick={async () => {
-            try { await posApi.post('/api/pos/shift/end'); posApi.setToken(null); onLocked('Shift ended. Thank you!'); } catch (e) { toast(errMsg(e), 'error'); }
-          }}>End shift and log out</button>
-        </>}>
-          <p>Your shift started at <b>{fmtTime(boot.shift?.started_at)}</b>. Ending it records your clock-out time.</p>
-          {boot.drawer.open && can('pos.drawer_close') && <p className="muted small">If you are the last person on this counter today, close the cash drawer first.</p>}
-        </Modal>
-      )}
+      {dialog === 'endshift' && <EndShift onClose={() => setDialog(null)} onOver={onOver} onEnded={onEnded} />}
       <span className="hidden">{printers.length}{isAdmin ? 'a' : ''}</span>
     </PosContext.Provider>
   );

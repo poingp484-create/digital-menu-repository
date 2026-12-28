@@ -6,6 +6,8 @@
 3. If the cash drawer of this counter is closed you will be asked to **count the cash in the drawer** and enter it
    as the **opening cash**. Count carefully — this is the starting point for checking the cash at night.
    (If you don't have permission to open the drawer, ask the owner/manager.)
+4. If the drawer is already open (another cashier is working), count all the cash in it and enter the amount. You do this
+   once per shift. You are not told whether it matches; the owner sees any difference.
 
 After 5 wrong PINs your account is locked for 5 minutes. The owner can unlock it sooner.
 
@@ -78,9 +80,17 @@ The pill at the top shows the printer status. Click it to reconnect or press **F
 **the sale is still saved** — use *Print receipt* on the last bill or from My bills when the printer is back.
 
 ## Leaving the counter
-- **Lock** – hides the screen; your shift continues. Unlock with your PIN. The screen also locks itself after a few minutes without use.
+- **Lock** – hides the screen; your shift continues. Your own PIN resumes exactly where you stopped. The screen also locks
+  itself after 15 minutes without use (the owner can change the time).
+- **Switch cashier** – another cashier taps their name and enters **their own PIN** (or *Someone else…* to type an employee
+  code). Your shift continues, and no cash count is needed when you switch back.
+- An unfinished bill waits for its cashier through a lock or a switch, as long as the billing window stays open. Closing
+  or reloading the window loses it.
+- After 12 hours a login expires even while in use. Enter your PIN again; your shift continues.
 - **Close drawer** (end of day) – count the notes and coins; enter the counts. You will **not** be shown the expected amount (blind count). The owner sees any difference.
-- **End shift** – logs you out and records the end time.
+- **End shift** – count the cash in the drawer; you then see your own bills, totals and count, and are logged out. Tick
+  *I am the last one today* to close the drawer with the same count. If you forget to end a shift, it is closed at your
+  next login on a later day and the owner is asked to review it.
 
 ## What you can and cannot see
 You see your own bills and the current bill. You cannot see the shop's total sales, other employees' figures,

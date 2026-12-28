@@ -7,6 +7,7 @@ import { Overview } from './Overview';
 import { Transactions } from './Transactions';
 import { Approvals } from './Approvals';
 import { CashPage } from './Cash';
+import { ShiftsPage } from './Shifts';
 import { Expenses } from './Expenses';
 import { Inventory } from './Inventory';
 import { Employees } from './Employees';
@@ -198,7 +199,7 @@ function Setup({ onDone }: { onDone: (token: string, recoveryKey: string) => voi
 }
 
 const NAV: [string, string][] = [
-  ['overview', 'Overview'], ['transactions', 'Transactions'], ['approvals', 'Approvals'], ['cash', 'Cash & drawers'],
+  ['overview', 'Overview'], ['transactions', 'Transactions'], ['approvals', 'Approvals'], ['cash', 'Cash & drawers'], ['shifts', 'Shifts'],
   ['expenses', 'Expenses'], ['inventory', 'Inventory'], ['employees', 'Employees'], ['reports', 'Reports'], ['audit', 'Audit & security'], ['settings', 'Settings'],
 ];
 
@@ -224,7 +225,7 @@ function Shell({ user, onLogout }: { user: AdminUser; onLogout: () => void }) {
   }, [onLogout]);
 
   const pages: Record<string, React.ReactNode> = {
-    overview: <Overview />, transactions: <Transactions initial={arg} />, approvals: <Approvals />, cash: <CashPage />, expenses: <Expenses />,
+    overview: <Overview />, transactions: <Transactions initial={arg} />, approvals: <Approvals />, cash: <CashPage />, shifts: <ShiftsPage />, expenses: <Expenses />,
     inventory: <Inventory />, employees: <Employees />, reports: <Reports />, audit: <AuditPage />, settings: <SettingsPage initialTab={arg} />,
   };
   return (
@@ -232,9 +233,9 @@ function Shell({ user, onLogout }: { user: AdminUser; onLogout: () => void }) {
       <div className="shell">
         <nav className="side">
           <Brand sub="Owner dashboard" />
-          {NAV.slice(0, 7).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}{k === 'approvals' && pending > 0 && <span className="count">{pending}</span>}</button>)}
+          {NAV.slice(0, 8).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}{k === 'approvals' && pending > 0 && <span className="count">{pending}</span>}</button>)}
           <div className="nav-sec">Analysis & control</div>
-          {NAV.slice(7).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}</button>)}
+          {NAV.slice(8).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}</button>)}
           <div className="side-foot">
             <div><div style={{ color: '#fff', fontWeight: 600 }}>{user.fullName}</div><div>{user.role === 'owner' ? 'Owner' : 'Administrator'}</div></div>
             {window.shoppos?.server && <button className="btn sm" onClick={() => window.shoppos!.server!.openPos()}>Open billing screen</button>}

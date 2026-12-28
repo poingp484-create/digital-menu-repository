@@ -7,6 +7,8 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION_CODES = ['unauthenticated', 'session_expired', 'session_locked'];
+
 type Listener = (e: ApiError) => void;
 
 export class Api {
@@ -29,6 +31,7 @@ export class Api {
 
   async request<T = any>(method: string, path: string, body?: unknown, opts: { background?: boolean; raw?: boolean; contentType?: string } = {}): Promise<T> {
     const headers: Record<string, string> = {};
+    const usedToken = this.token;
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     if (opts.background) headers['X-Background'] = '1';
     let payload: BodyInit | undefined;
@@ -50,7 +53,9 @@ export class Api {
     const data = isJson ? await res.json() : null;
     if (!res.ok) {
       const err = new ApiError(res.status, data?.error ?? (res.status === 502 ? 'Cannot reach the shop server.' : `Request failed (${res.status})`), data?.code ?? (res.status === 502 ? 'offline' : 'error'));
-      if (res.status === 401 || err.code === 'device_not_paired') this.authListeners.forEach((l) => l(err));
+      // Only a problem with this login counts: a wrong PIN typed somewhere, or a late answer for the previous cashier, does not sign anyone out.
+      const loginEnded = !!usedToken && usedToken === this.token && SESSION_CODES.includes(err.code);
+      if (loginEnded || err.code === 'device_not_paired') this.authListeners.forEach((l) => l(err));
       throw err;
     }
     return data as T;

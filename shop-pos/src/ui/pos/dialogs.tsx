@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
 import { posApi, printSale, usePos } from './context';
+import { CashCount, useCashCount } from './ShiftDialogs';
 import { fmtDateTime, fmtTime, uuid } from '../lib/api';
 import { formatINR, formatQty } from '../../shared/money';
 
@@ -37,16 +38,13 @@ export function DrawerOpenPanel({ onOpened }: { onOpened: () => void }) {
   );
 }
 
-const NOTES = [200000, 50000, 20000, 10000, 5000, 2000, 1000];
-
 export function CloseDrawer({ onClose, onClosed }: { onClose: () => void; onClosed: () => void }) {
   const { isAdmin } = usePos();
-  const [counts, setCounts] = useState<Record<number, string>>({});
-  const [coins, setCoins] = useState<number | null>(null);
+  const c = useCashCount();
   const [note, setNote] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<any>(null);
-  const total = useMemo(() => NOTES.reduce((a, n) => a + n * (Number(counts[n]) || 0), 0) + (coins ?? 0), [counts, coins]);
+  const total = c.total;
   const submit = async () => {
     try {
       const r = await posApi.post('/api/pos/drawer/close', { countedCash: total, note });
@@ -78,17 +76,7 @@ export function CloseDrawer({ onClose, onClosed }: { onClose: () => void; onClos
       ) : (
         <>
           <p className="small muted">Count all the cash in the drawer. {isAdmin ? '' : 'For security, the expected amount is not shown; the owner sees any difference.'}</p>
-          <div className="denoms">
-            {NOTES.map((n) => (
-              <div key={n} className="denom">
-                <span className="num" style={{ textAlign: 'left' }}>₹{n / 100} ×</span>
-                <input className="input" inputMode="numeric" value={counts[n] ?? ''} onChange={(e) => setCounts({ ...counts, [n]: e.target.value.replace(/\D/g, '') })} aria-label={`Number of ${n / 100} rupee notes`} />
-                <span className="num">{formatINR(n * (Number(counts[n]) || 0))}</span>
-              </div>
-            ))}
-            <div className="denom"><span>Coins</span><MoneyInput value={coins} onChange={setCoins} /><span /></div>
-          </div>
-          <div className="row" style={{ fontSize: 18 }}><span>Total counted</span><b className="right num">{formatINR(total)}</b></div>
+          <CashCount c={c} />
           <Field label="Note (optional)"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         </>
       )}

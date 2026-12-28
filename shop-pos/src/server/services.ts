@@ -25,6 +25,18 @@ export function openSessionFor(db: Db, registerId: number): Row | undefined {
   return db.get(`SELECT * FROM cash_sessions WHERE register_id = ? AND status = 'open'`, registerId);
 }
 
+/** The employee's running shift, if any. */
+export function openShift(db: Db, userId: number): Row | undefined {
+  return db.get('SELECT * FROM shifts WHERE user_id = ? AND ended_at IS NULL ORDER BY id DESC LIMIT 1', userId);
+}
+
+/** Money may only be taken during a running shift, so every bill and payout belongs to one. */
+export function requireShift(db: Db, a: Actor): Row {
+  const s = openShift(db, a.user.id);
+  if (!s) throw new ApiError(409, 'Your shift has ended. Log in again to start a new one.', 'no_shift');
+  return s;
+}
+
 export interface CashBreakdown {
   openingCash: number;
   cashReceived: number; // cash handed over by customers
@@ -77,6 +89,13 @@ export function openCashSession(db: Db, a: Actor, registerId: number, openingCas
     const now = nowIso();
     const r = db.run('INSERT INTO cash_sessions(register_id, status, opened_by, opened_at, biz_date, opening_cash) VALUES (?,?,?,?,?,?)',
       registerId, 'open', a.user.id, now, bizDate(), openingCash);
+    // An earlier closing count no longer applies to anyone still on shift here.
+    db.run('UPDATE shifts SET closing_cash = NULL, closing_expected = NULL, closing_session_id = NULL WHERE ended_at IS NULL AND register_id = ?', registerId);
+    // Opening the drawer at the counter is also the opening count of that employee's shift.
+    if (a.device?.registerId === registerId) {
+      db.run('UPDATE shifts SET opening_cash = ?, opening_expected = ?, opening_session_id = ? WHERE user_id = ? AND ended_at IS NULL AND opening_cash IS NULL AND opening_skipped = 0',
+        openingCash, openingCash, r.lastInsertRowid, a.user.id);
+    }
     audit(db, { ...auditBase(a), action: 'cash.session_open', entity: 'cash_session', entityId: r.lastInsertRowid, details: { register: reg.name, openingCash } });
     return db.get('SELECT * FROM cash_sessions WHERE id = ?', r.lastInsertRowid)!;
   });
@@ -92,6 +111,9 @@ export function closeCashSession(db: Db, a: Actor, sessionId: number, countedCas
     const discrepancy = countedCash - b.expectedCash;
     db.run(`UPDATE cash_sessions SET status='closed', closed_by=?, closed_at=?, counted_cash=?, expected_cash=?, discrepancy=?, close_note=? WHERE id = ?`,
       a.user.id, nowIso(), countedCash, b.expectedCash, discrepancy, note.slice(0, 500), sessionId);
+    // The final count of the drawer is also the closing count of everyone still on shift at this counter.
+    db.run('UPDATE shifts SET closing_cash = ?, closing_expected = ?, closing_session_id = ? WHERE ended_at IS NULL AND (register_id = ? OR (user_id = ? AND ? = 1))',
+      countedCash, b.expectedCash, sessionId, s.register_id, a.user.id, a.device?.registerId === s.register_id ? 1 : 0);
     const sec = db.getSetting<SecuritySettings>('security', DEFAULT_SECURITY);
     const alert = Math.abs(discrepancy) >= sec.discrepancyAlertPaise;
     audit(db, {
@@ -260,6 +282,7 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
       if (existing.user_id !== a.user.id) throw new ApiError(409, 'Transaction key already used');
       return { sale: existing, duplicate: true };
     }
+    const shift = requireShift(db, a);
     const session = openSessionFor(db, a.device!.registerId!);
     if (!session) throw new ApiError(409, 'The cash drawer is not open. Open the drawer before billing.', 'drawer_closed');
     const { shop, billing, gst, lines, bill, interstate } = priceSale(db, a, req);
@@ -307,11 +330,11 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
     const hash = sha256(prevHash + '|' + saleHashPayload(row));
     const ins = db.run(
       `INSERT INTO sales(bill_no, idempotency_key, mode, invoice_type, user_id, register_id, device_id, cash_session_id, customer_name, customer_phone, customer_gstin,
-         interstate, subtotal, discount_total, taxable_total, cgst, sgst, igst, round_off, total, amount_received, change_returned, note, created_at, biz_date, prev_hash, hash)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         interstate, subtotal, discount_total, taxable_total, cgst, sgst, igst, round_off, total, amount_received, change_returned, note, created_at, biz_date, prev_hash, hash, shift_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       row.bill_no, row.idempotency_key, row.mode, row.invoice_type, row.user_id, row.register_id, row.device_id, row.cash_session_id,
       row.customer_name, row.customer_phone, row.customer_gstin, row.interstate, row.subtotal, row.discount_total, row.taxable_total,
-      row.cgst, row.sgst, row.igst, row.round_off, row.total, row.amount_received, row.change_returned, row.note, row.created_at, row.biz_date, prevHash, hash,
+      row.cgst, row.sgst, row.igst, row.round_off, row.total, row.amount_received, row.change_returned, row.note, row.created_at, row.biz_date, prevHash, hash, shift.id,
     );
     const saleId = ins.lastInsertRowid;
     lines.forEach((l, i) => {
@@ -498,8 +521,8 @@ export function decideRefund(db: Db, a: Actor, refundId: number, approve: boolea
     const fy = financialYear(new Date());
     const seq = db.nextCounter(`refund:${fy}`);
     const refundNo = `RF/${fy}/${String(seq).padStart(5, '0')}`;
-    db.run(`UPDATE refunds SET status='approved', refund_no=?, decided_by=?, decided_at=?, decision_note=?, cash_session_id=?, biz_date=? WHERE id = ?`,
-      refundNo, a.user.id, nowIso(), note.slice(0, 300), sessionId, bizDate(), refundId);
+    db.run(`UPDATE refunds SET status='approved', refund_no=?, decided_by=?, decided_at=?, decision_note=?, cash_session_id=?, biz_date=?, shift_id=? WHERE id = ?`,
+      refundNo, a.user.id, nowIso(), note.slice(0, 300), sessionId, bizDate(), openShift(db, f.requested_by)?.id ?? null, refundId);
     if (f.restock) {
       const items: { saleItemId: number; qtyMilli: number }[] = JSON.parse(f.items_json || '[]');
       for (const i of items) {

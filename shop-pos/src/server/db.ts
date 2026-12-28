@@ -190,7 +190,7 @@ export const DEFAULT_BILLING: BillingSettings = {
   maxCashierDiscountPct: 20,
 };
 export const DEFAULT_RECEIPT: ReceiptSettings = { header: '', footer: 'Thank you! Visit again.' };
-export const DEFAULT_SECURITY: SecuritySettings = { posIdleMinutes: 10, adminIdleMinutes: 15, sessionMaxHours: 12, discrepancyAlertPaise: 10000 };
+export const DEFAULT_SECURITY: SecuritySettings = { posIdleMinutes: 15, adminIdleMinutes: 15, sessionMaxHours: 12, discrepancyAlertPaise: 10000 };
 export const DEFAULT_BACKUP: BackupSettings = { autoBackupHours: 24, keep: 30 };
 
 function seedDefaults(db: Db): void {

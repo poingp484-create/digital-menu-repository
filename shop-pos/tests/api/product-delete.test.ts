@@ -88,24 +88,26 @@ describe('deleting a product', () => {
 describe('upgrading a shop database from the previous version', () => {
   it('adds the new columns, keeps all data and makes a backup first', async () => {
     const { DatabaseSync } = await import('node:sqlite');
+    const { MIGRATIONS } = await import('../../src/server/migrations');
     const fs = await import('node:fs');
     const path = await import('node:path');
+    // A shop database made by version 1 of the schema (as installed before that update).
     const s1 = await startTestServer();
-    const o = await setupShop(s1.url);
-    await o.call('POST', '/api/admin/products', { sku: 'TEA', name: 'Tea 250g', sellingPrice: 12000, openingStockMilli: 5000 });
     const file = s1.db.file;
     const dir = s1.dataDir;
     await s1.close();
-    // Turn it back into a version-1 database (as installed before this update).
+    for (const f of [file, `${file}-wal`, `${file}-shm`]) fs.rmSync(f, { force: true });
     const raw = new DatabaseSync(file);
-    raw.exec(`DROP INDEX idx_products_deleted; ALTER TABLE products DROP COLUMN deleted_at; ALTER TABLE products DROP COLUMN deleted_sku;
-              ALTER TABLE products DROP COLUMN deleted_barcode; DELETE FROM schema_migrations WHERE version = 2;`);
+    raw.exec('CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)');
+    raw.exec(MIGRATIONS[0].sql);
+    raw.exec(`INSERT INTO schema_migrations VALUES (1, 'initial', '2026-01-01T00:00:00.000Z');
+              INSERT INTO products(sku, name, selling_price, stock_milli, created_at, updated_at) VALUES ('TEA', 'Tea 250g', 12000, 5000, '2026-01-01', '2026-01-01');`);
     raw.close();
     const backupsBefore = fs.existsSync(path.join(dir, 'backups')) ? fs.readdirSync(path.join(dir, 'backups')).length : 0;
 
     const s2 = await startTestServer(dir);
     try {
-      expect(s2.db.schemaVersion()).toBe(2);
+      expect(s2.db.schemaVersion()).toBe(MIGRATIONS.length);
       const cols = s2.db.all("SELECT name FROM pragma_table_info('products')").map((c) => c.name);
       expect(cols).toEqual(expect.arrayContaining(['deleted_at', 'deleted_sku', 'deleted_barcode']));
       expect(s2.db.get("SELECT name, stock_milli FROM products WHERE sku = 'TEA'")).toMatchObject({ name: 'Tea 250g', stock_milli: 5000 });

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { posApi, printUpiBill, usePos, type PaymentMethod } from './context';
 import { qrSvg, upiPayUrl } from '../../shared/upi';
 import { MoneyInput, Modal, errMsg, toast } from '../lib/components';
-import { uuid } from '../lib/api';
+import { saleKey, useDraft } from './drafts';
 import { formatINR } from '../../shared/money';
 
 export interface PaymentLine { method: string; amount: number; tendered?: number; reference?: string }
@@ -17,13 +17,14 @@ export function tenderSuggestions(total: number): number[] {
   return [...out].sort((a, b) => a - b).slice(0, 4);
 }
 
-export function usePaymentState() {
+/** `bill` names the unfinished bill (quick or itemised) these fields belong to. */
+export function usePaymentState(bill: string) {
   const { boot } = usePos();
-  const [method, setMethod] = useState<string>(boot.paymentMethods[0]?.code ?? 'cash');
-  const [paid, setPaid] = useState<number | null>(null);
-  const [reference, setReference] = useState('');
+  const [method, setMethod] = useDraft<string>(boot.user.id, `${bill}.method`, boot.paymentMethods[0]?.code ?? 'cash');
+  const [paid, setPaid] = useDraft<number | null>(boot.user.id, `${bill}.paid`, null);
+  const [reference, setReference] = useDraft(boot.user.id, `${bill}.reference`, '');
   // Total of the bill last printed with a UPI QR code (so the paid receipt need not be printed again).
-  const [qrBillTotal, setQrBillTotal] = useState<number | null>(null);
+  const [qrBillTotal, setQrBillTotal] = useDraft<number | null>(boot.user.id, `${bill}.qrBillTotal`, null);
   const m = boot.paymentMethods.find((x) => x.code === method) ?? boot.paymentMethods[0];
   const reset = () => { setPaid(null); setReference(''); setQrBillTotal(null); setMethod(boot.paymentMethods[0]?.code ?? 'cash'); };
   return { method, setMethod, paid, setPaid, reference, setReference, qrBillTotal, setQrBillTotal, kind: m?.kind ?? 'cash', methodObj: m, reset, methods: boot.paymentMethods };
@@ -43,10 +44,11 @@ export function singlePayment(total: number | null, s: PaymentState): { payments
 }
 
 /** Discount on the whole bill, typed as an amount (₹) or a percentage. */
-export function useBillDiscount() {
-  const [mode, setMode] = useState<'amount' | 'percent'>('amount');
-  const [amount, setAmount] = useState<number | null>(null);
-  const [percent, setPercent] = useState('');
+export function useBillDiscount(bill: string) {
+  const { boot } = usePos();
+  const [mode, setMode] = useDraft<'amount' | 'percent'>(boot.user.id, `${bill}.discMode`, 'amount');
+  const [amount, setAmount] = useDraft<number | null>(boot.user.id, `${bill}.discAmount`, null);
+  const [percent, setPercent] = useDraft(boot.user.id, `${bill}.discPercent`, '');
   const reset = () => { setAmount(null); setPercent(''); };
   /** Discount in paise for a bill worth `base` paise (percentages are rounded to the nearest paisa). */
   const paise = (base: number | null): number => {
@@ -194,23 +196,23 @@ function UpiPanel({ total, s, billBody }: { total: number | null; s: PaymentStat
 }
 
 /** Submits a sale with a stable idempotency key: retries after a network error can never create a second bill. */
-export function useSubmitSale() {
-  const { onSaleDone, reload } = usePos();
-  const keyRef = useRef(uuid());
+export function useSubmitSale(bill: string) {
+  const { boot, onSaleDone, reload } = usePos();
+  const key = saleKey(boot.user.id, bill);
   const [busy, setBusy] = useState(false);
   const submit = async (body: Record<string, unknown>, opts?: { skipAutoPrint?: boolean }): Promise<any | null> => {
     if (busy) return null;
     setBusy(true);
     try {
-      const r = await posApi.post('/api/pos/sales', { ...body, idempotencyKey: keyRef.current });
-      keyRef.current = uuid();
+      const r = await posApi.post('/api/pos/sales', { ...body, idempotencyKey: key.get() });
+      key.renew();
       onSaleDone(r.sale, opts);
       return r.sale;
     } catch (e: any) {
       if (e.code === 'offline') toast('Not saved: the server could not be reached. Check the network and press Complete again; the bill will not be duplicated.', 'error');
       else {
         // A business error (e.g. short payment): this attempt is finished, so use a fresh key next time.
-        keyRef.current = uuid();
+        key.renew();
         toast(errMsg(e), 'error');
         if (e.code === 'drawer_closed') reload();
       }
