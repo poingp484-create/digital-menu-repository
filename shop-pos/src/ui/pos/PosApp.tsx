@@ -5,7 +5,8 @@ import { DeviceChoosers, PrinterSetup, StatusDot, statusLabel, usePrinters } fro
 import { connectPrinter, defaultPrinter, keepPrinterConnected, printerStatus } from '../lib/printing';
 import { hasPermission, isAdminRole, type Permission, type Role } from '../../shared/permissions';
 import { QuickBill } from './QuickBill';
-import { Itemized } from './Itemized';
+import { BillTabs } from './BillTabs';
+import { discardBills, useOpenBills, waitingBills } from './openBills';
 import { CreditDialog } from './credit';
 import { CloseDrawer, DrawerOpenPanel, MyBills, Payout, RefundDialog } from './dialogs';
 import { fmtTime } from '../lib/api';
@@ -165,6 +166,7 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
   const [lastSale, setLastSale] = useState<any>(null);
   const [refundSale, setRefundSale] = useState<any>(null);
   const printers = usePrinters();
+  const waiting = waitingBills(useOpenBills(boot.user.id)).length;
   const printer = defaultPrinter();
   // Billing keeps its receipt printer connected (connects on start, reconnects by itself if the link drops).
   const printerKey = printer ? JSON.stringify(printer) : '';
@@ -235,10 +237,10 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
       <>
         <div className="pos-tabs">
           <button className={`pos-tab ${mode === 'quick' ? 'on' : ''}`} onClick={() => setMode('quick')}>Quick bill<kbd>F2</kbd></button>
-          {can('pos.itemized') && <button className={`pos-tab ${mode === 'itemized' ? 'on' : ''}`} onClick={() => setMode('itemized')}>Itemised bill<kbd>F3</kbd></button>}
+          {can('pos.itemized') && <button className={`pos-tab ${mode === 'itemized' ? 'on' : ''}`} onClick={() => setMode('itemized')}>Itemised bill{waiting > 0 && <span className="badge amber" style={{ marginLeft: 6 }} title="Unfinished bills">{waiting} open</span>}<kbd>F3</kbd></button>}
         </div>
         <div className="pos-main">
-          {mode === 'quick' ? <QuickBill lastSale={lastSale} onOpenBill={() => setDialog('bills')} /> : <Itemized lastSale={lastSale} />}
+          {mode === 'quick' ? <QuickBill lastSale={lastSale} onOpenBill={() => setDialog('bills')} /> : <BillTabs lastSale={lastSale} />}
         </div>
       </>
     );
@@ -279,10 +281,11 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
         <Modal title="End your shift?" size="narrow" onClose={() => setDialog(null)} footer={<>
           <button className="btn" onClick={() => setDialog(null)}>Cancel</button>
           <button className="btn primary" onClick={async () => {
-            try { await posApi.post('/api/pos/shift/end'); posApi.setToken(null); onLocked('Shift ended. Thank you!'); } catch (e) { toast(errMsg(e), 'error'); }
+            try { await posApi.post('/api/pos/shift/end'); discardBills(boot.user.id); posApi.setToken(null); onLocked('Shift ended. Thank you!'); } catch (e) { toast(errMsg(e), 'error'); }
           }}>End shift and log out</button>
         </>}>
           <p>Your shift started at <b>{fmtTime(boot.shift?.started_at)}</b>. Ending it records your clock-out time.</p>
+          {waiting > 0 && <div className="alert warn">You have {waiting} unfinished itemised bill{waiting > 1 ? 's' : ''}. Ending the shift removes {waiting > 1 ? 'them' : 'it'}.</div>}
           {boot.drawer.open && can('pos.drawer_close') && <p className="muted small">If you are the last person on this counter today, close the cash drawer first.</p>}
         </Modal>
       )}

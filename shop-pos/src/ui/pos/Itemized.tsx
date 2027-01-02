@@ -3,38 +3,26 @@ import { Field, MoneyInput, Modal, errMsg, toast } from '../lib/components';
 import { DiscountField, PaymentFields, SplitDialog, singlePayment, skipReceiptAfterQrBill, useBillDiscount, usePaymentState, useSubmitSale, type PaymentLine } from './payment';
 import { posApi, usePos } from './context';
 import { LastBill } from './QuickBill';
+import { billCompleted, saveBill, type CartLine, type OpenBill } from './openBills';
 import { calcBill, spreadBillDiscount, type LineInput } from '../../shared/billing';
 import { formatINR, formatQty, formatRate, parseQty } from '../../shared/money';
 
-interface CartLine {
-  key: string;
-  productId: number | null;
-  name: string;
-  sku: string;
-  unit: string;
-  unitPrice: number;
-  qtyText: string;
-  discount: number;
-  taxRateBp: number;
-  priceIncludesTax: boolean;
-  stock?: number;
-}
-
-export function Itemized({ lastSale }: { lastSale: any }) {
+/** One open bill. It starts from what its tab remembers (bill0) and reports every change back to it. */
+export function Itemized({ bill0, lastSale }: { bill0: OpenBill; lastSale: any }) {
   const { boot, can } = usePos();
   const [q, setQ] = useState('');
   const [results, setResults] = useState<any[]>([]);
   const [sel, setSel] = useState(0);
-  const [lines, setLines] = useState<CartLine[]>([]);
+  const [lines, setLines] = useState<CartLine[]>(bill0.lines);
   const [custom, setCustom] = useState(false);
-  const [customer, setCustomer] = useState({ name: '', phone: '', gstin: '' });
-  const [interstate, setInterstate] = useState(false);
-  const [showCustomer, setShowCustomer] = useState(false);
+  const [customer, setCustomer] = useState(bill0.customer);
+  const [interstate, setInterstate] = useState(bill0.interstate);
+  const [showCustomer, setShowCustomer] = useState(!!(bill0.customer.name || bill0.customer.phone));
   const [split, setSplit] = useState(false);
-  const pay = usePaymentState();
+  const pay = usePaymentState(bill0.pay);
   const searchRef = useRef<HTMLInputElement>(null);
   const paidRef = useRef<HTMLInputElement>(null);
-  const { submit, busy } = useSubmitSale();
+  const { submit, busy } = useSubmitSale(bill0.saleKey);
   const gst = boot.shop.gstRegistered;
 
   useEffect(() => { searchRef.current?.focus(); }, []);
@@ -67,6 +55,21 @@ export function Itemized({ lastSale }: { lastSale: any }) {
     searchRef.current?.focus();
   };
 
+  // A bill may have waited a while: take over prices the owner changed meanwhile, as the server would charge them.
+  useEffect(() => {
+    let alive = true;
+    for (const l of bill0.lines) {
+      if (!l.productId || !l.sku) continue;
+      posApi.get(`/api/pos/products/barcode/${encodeURIComponent(l.sku)}`).then((p) => {
+        if (!alive || p.id !== l.productId || (p.selling_price === l.unitPrice && !!p.price_includes_tax === l.priceIncludesTax && (gst ? p.tax_rate_bp : 0) === l.taxRateBp)) return;
+        if (!(p.selling_price > 0)) return;
+        setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unitPrice: p.selling_price, priceIncludesTax: !!p.price_includes_tax, taxRateBp: gst ? p.tax_rate_bp : 0 } : x)));
+        if (p.selling_price !== l.unitPrice) toast(`The price of ${l.name} is now ${formatINR(p.selling_price)} (it was ${formatINR(l.unitPrice)}).`);
+      }).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const onSearchEnter = async () => {
     if (results[sel]) { add(results[sel]); return; }
     const code = q.trim();
@@ -74,7 +77,7 @@ export function Itemized({ lastSale }: { lastSale: any }) {
     try { add(await posApi.get(`/api/pos/products/barcode/${encodeURIComponent(code)}`)); } catch (e) { toast(errMsg(e), 'error'); setQ(''); }
   };
 
-  const disc = useBillDiscount();
+  const disc = useBillDiscount(bill0.discount);
   const bill = useMemo(() => {
     const inputs: LineInput[] = [];
     for (const l of lines) {
@@ -97,6 +100,13 @@ export function Itemized({ lastSale }: { lastSale: any }) {
 
   const total = bill.result?.total ?? null;
 
+  useEffect(() => {
+    saveBill(boot.user.id, bill0.id, {
+      lines, customer, interstate, total, discount: { mode: disc.mode, amount: disc.amount, percent: disc.percent },
+      pay: { method: pay.method, paid: pay.paid, reference: pay.reference, qrBillTotal: pay.qrBillTotal, creditor: pay.creditor },
+    });
+  }, [lines, customer, interstate, total, disc.mode, disc.amount, disc.percent, pay.method, pay.paid, pay.reference, pay.qrBillTotal, pay.creditor]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const billBody = () => ({
     mode: 'itemized',
     items: lines.map((l) => (l.productId
@@ -108,16 +118,11 @@ export function Itemized({ lastSale }: { lastSale: any }) {
   });
 
   const finish = async (payments: PaymentLine[], creditorId?: number) => {
+    if (bill0.saving.current) return; // still being saved from before this tab was reopened
+    bill0.saving.current = true;
     const sale = await submit({ ...billBody(), payments, creditorId }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, total, boot.upi.printReceiptAfterQrBill) });
-    if (sale) {
-      setLines([]);
-      disc.reset();
-      setCustomer({ name: '', phone: '', gstin: '' });
-      setInterstate(false);
-      pay.reset();
-      setSplit(false);
-      searchRef.current?.focus();
-    }
+    bill0.saving.current = false;
+    if (sale) billCompleted(boot.user.id, bill0.id); // its tab makes way for an empty one
   };
 
   const complete = () => {

@@ -5,6 +5,7 @@ import { MoneyInput, Modal, errMsg, toast } from '../lib/components';
 import { uuid } from '../lib/api';
 import { formatINR } from '../../shared/money';
 import { CREDIT_METHOD } from '../../shared/credit';
+import type { DiscountInit, PayInit } from './openBills';
 import { CreditorPicker, type Creditor } from './credit';
 
 export interface PaymentLine { method: string; amount: number; tendered?: number; reference?: string }
@@ -19,14 +20,14 @@ export function tenderSuggestions(total: number): number[] {
   return [...out].sort((a, b) => a - b).slice(0, 4);
 }
 
-export function usePaymentState() {
+export function usePaymentState(init?: PayInit) {
   const { boot } = usePos();
-  const [method, setMethod] = useState<string>(boot.paymentMethods[0]?.code ?? 'cash');
-  const [paid, setPaid] = useState<number | null>(null);
-  const [reference, setReference] = useState('');
+  const [method, setMethod] = useState<string>(init?.method ?? boot.paymentMethods[0]?.code ?? 'cash');
+  const [paid, setPaid] = useState<number | null>(init?.paid ?? null);
+  const [reference, setReference] = useState(init?.reference ?? '');
   // Total of the bill last printed with a UPI QR code (so the paid receipt need not be printed again).
-  const [qrBillTotal, setQrBillTotal] = useState<number | null>(null);
-  const [creditor, setCreditor] = useState<Creditor | null>(null);
+  const [qrBillTotal, setQrBillTotal] = useState<number | null>(init?.qrBillTotal ?? null);
+  const [creditor, setCreditor] = useState<Creditor | null>(init?.creditor ?? null);
   const m = boot.paymentMethods.find((x) => x.code === method) ?? boot.paymentMethods[0];
   const reset = () => { setPaid(null); setReference(''); setQrBillTotal(null); setCreditor(null); setMethod(boot.paymentMethods[0]?.code ?? 'cash'); };
   return { method, setMethod, paid, setPaid, reference, setReference, qrBillTotal, setQrBillTotal, creditor, setCreditor, credit: m?.code === CREDIT_METHOD, kind: m?.kind ?? 'cash', methodObj: m, reset, methods: boot.paymentMethods };
@@ -47,10 +48,10 @@ export function singlePayment(total: number | null, s: PaymentState): { payments
 }
 
 /** Discount on the whole bill, typed as an amount (₹) or a percentage. */
-export function useBillDiscount() {
-  const [mode, setMode] = useState<'amount' | 'percent'>('amount');
-  const [amount, setAmount] = useState<number | null>(null);
-  const [percent, setPercent] = useState('');
+export function useBillDiscount(init?: DiscountInit) {
+  const [mode, setMode] = useState<'amount' | 'percent'>(init?.mode ?? 'amount');
+  const [amount, setAmount] = useState<number | null>(init?.amount ?? null);
+  const [percent, setPercent] = useState(init?.percent ?? '');
   const reset = () => { setAmount(null); setPercent(''); };
   /** Discount in paise for a bill worth `base` paise (percentages are rounded to the nearest paisa). */
   const paise = (base: number | null): number => {
@@ -209,9 +210,10 @@ function UpiPanel({ total, s, billBody }: { total: number | null; s: PaymentStat
 }
 
 /** Submits a sale with a stable idempotency key: retries after a network error can never create a second bill. */
-export function useSubmitSale() {
+export function useSubmitSale(key?: { current: string }) {
   const { onSaleDone, reload } = usePos();
-  const keyRef = useRef(uuid());
+  const own = useRef(uuid());
+  const keyRef = key ?? own;
   const [busy, setBusy] = useState(false);
   const submit = async (body: Record<string, unknown>, opts?: { skipAutoPrint?: boolean }): Promise<any | null> => {
     if (busy) return null;

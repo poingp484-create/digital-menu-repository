@@ -56,6 +56,12 @@ filled in.
 - Add a customer name/phone/GSTIN if the customer wants a GST invoice. Tick **Inter-state** for IGST.
 - Prices come from the product list; employees cannot change product prices.
 
+### Several bills at once
+If a customer goes to look for something else, press **+ New bill** (`F6`) and serve the next one. Each tab is one bill; click a tab or press `F7` to go back to it. Type a name under **Customer details** to see that name on the tab.
+- Waiting bills stay when you go to Quick bill or lock the screen. Only you see your own. Ending your shift or closing the program removes them.
+- A waiting bill is not a sale yet: it is not in the reports and its stock is not reserved. If the owner changes a price meanwhile, the bill uses the new price and tells you.
+- ✕ closes a bill without selling; it asks first if there are items.
+
 ## Selling on credit (if allowed)
 1. Enter the bill and choose **Credit**. 2. Search the customer by name or phone, or press **+ New customer**. 3. Press **Complete sale**.
 If they pay a part now, use **Split…**: one row for what they pay, one row **Credit** for the rest.

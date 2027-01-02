@@ -341,6 +341,59 @@ try {
   await admin.screenshot({ path: path.join(shotDir, '18-assistant-credit.png') });
   await admin.getByRole('button', { name: 'Close assistant' }).click();
 
+  // ---- 18b. Itemised billing with several bills open at once
+  await pos.reload();
+  await pos.getByRole('button', { name: /Itemised bill/ }).click();
+  const tabs = pos.getByRole('tab');
+  const tabText = async (i) => (await tabs.nth(i).innerText()).replace(/\s+/g, ' ');
+  const total = pos.getByTestId('itemized-total');
+  const scan = async (code) => { await pos.getByLabel('Search products').fill(code); await pos.locator('.result').first().click(); };
+  await scan('Paper plate');
+  await scan('Paper plate');
+  await pos.getByLabel('Discount on the bill').fill('20');
+  await pos.locator('#paid').fill('150');
+  await pos.keyboard.press('F6');
+  await pos.getByText('Search or scan to add items').waitFor();
+  await pos.keyboard.press('F6');
+  check('New bill opens an empty tab, and only one empty tab', (await tabs.count()) === 2 && /^Bill 1 1 item/.test(await tabText(0)), `${await tabText(0)} | ${await tabText(1)}`);
+  await scan('Basmati');
+  const second = await money(total);
+  await pos.screenshot({ path: path.join(shotDir, '20-bill-tabs.png') });
+  await pos.locator('#paid').fill('600');
+  await pos.getByRole('button', { name: 'Complete sale' }).click();
+  await pos.getByTestId('last-bill').getByText('₹75.00').waitFor({ timeout: 10000 });
+  check('Second customer is billed while the first bill waits; change stays visible', second === '₹525.00' && (await tabs.count()) === 2, second);
+
+  // The waiting bill survives the Quick bill tab and locking the screen, and follows a price change.
+  await pos.getByRole('button', { name: /Quick bill/ }).click();
+  const badge = await pos.getByRole('button', { name: /Itemised bill/ }).innerText();
+  await pos.getByRole('button', { name: 'Lock', exact: true }).click();
+  const tk = await admin.evaluate(() => sessionStorage.getItem('shoppos.admin.token'));
+  const hdr = { Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json' };
+  const plate = (await (await fetch(base + '/api/admin/products?q=Paper%20plate', { headers: hdr })).json())[0];
+  await fetch(`${base}/api/admin/products/${plate.id}`, { method: 'PUT', headers: hdr, body: JSON.stringify({ sku: plate.sku, name: plate.name, sellingPrice: 7000, purchasePrice: plate.purchase_price }) });
+  await pos.getByPlaceholder('Employee code').fill('OWNER');
+  for (const k of '2580') await pos.getByRole('button', { name: k, exact: true }).click();
+  await pos.getByRole('button', { name: 'Start billing' }).click();
+  await pos.getByRole('button', { name: /Itemised bill/ }).click();
+  await tabs.nth(0).click();
+  await pos.waitForFunction(() => document.querySelector('[data-testid=itemized-total]').textContent === '₹120.00', null, { timeout: 10000 });
+  const kept = [await pos.getByLabel('Quantity').inputValue(), await pos.getByLabel('Discount on the bill').inputValue(), await pos.locator('#paid').inputValue()].join(' ');
+  check('Waiting bill is kept through Quick bill and Lock, with quantity, discount and cash; new price taken over', badge.includes('1 open') && kept === '2 20 150', `${badge.replace(/\s+/g, ' ')} / ${kept}`);
+
+  // Closing asks first when there are items; completing works for the bill that waited.
+  await pos.getByRole('button', { name: 'Close Bill 1' }).click();
+  await pos.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  const still = await money(total);
+  await pos.getByRole('button', { name: 'Complete sale' }).click();
+  await pos.getByTestId('last-bill').getByText('₹30.00').waitFor({ timeout: 10000 });
+  check('Closing a bill with items asks first; the waiting bill then completes with the right change', still === '₹120.00' && (await tabs.count()) === 1, String(await tabs.count()));
+  await scan('Basmati');
+  await pos.getByRole('button', { name: /^Close Bill/ }).click();
+  await pos.getByRole('dialog').getByRole('button', { name: 'Close bill' }).click();
+  await pos.getByText('Search or scan to add items').waitFor();
+  check('A closed bill is gone', (await tabs.count()) === 1);
+
   // ---- 19. Top bar of the billing screen stays usable on small monitors
   const squeezed = [];
   for (const width of [1024, 1280, 1366]) {

@@ -61,8 +61,9 @@ Inventory → import 2 products by pasting rows → they appear with their stock
 import a product list with no prices → "No price yet (2)" and "Not set" shown → **Fill in prices & stock**: Enter saves a
 row and moves to the next product, Save all saves the rest → Inventory shows the prices and stock → credit bill for a new customer,
 split cash + credit, payment of ₹600, Creditors page and one bill opened → assistant adds a product, changes a price after
-"yes", lists SKU codes, says who owes → top bar fits at 1024/1280/1366 px → no browser console errors.
-Result: all 38 checks passed on Linux. Screenshots are saved to `test-results/e2e/`.
+"yes", lists SKU codes, says who owes → several itemised bills open at once, kept through
+Quick bill and Lock → top bar fits at 1024/1280/1366 px → no browser console errors.
+Result: all 43 checks passed on Linux. Screenshots are saved to `test-results/e2e/`.
 
 ## 3. Desktop app smoke test — `tests/e2e/electron-smoke.mjs` (Electron)
 Starts the real **ShopPOS Server** and **ShopPOS Terminal** apps:
