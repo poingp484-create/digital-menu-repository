@@ -67,3 +67,19 @@
 .upi-panel { display: flex; gap: 16px; align-items: flex-start; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
 .upi-qr { padding: 0; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; cursor: zoom-in; line-height: 0; flex: none; }
 .upi-qr svg { display: block; border-radius: 8px; }
+
+/* Credit customers */
+.cr-list { max-height: 190px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.cr-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--surface); cursor: pointer; text-align: left; color: var(--ink); }
+.cr-list button:hover, .cr-list button:focus-visible { background: var(--navy-50); }
+.cr-picked { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--navy-500); border-radius: 8px; background: var(--navy-50); }
+
+/* Top bar: one line on every monitor; long shop and printer names are shortened instead of squeezing the buttons. */
+.pos-top > * { flex: none; white-space: nowrap; }
+.pos-top > .col { flex: 0 1 auto; min-width: 60px; }
+.pos-top > .spacer { flex: 1 1 0; }
+.pos-top .shop, .pos-top > .col .meta { overflow: hidden; text-overflow: ellipsis; }
+.pos-top button.pill { flex: 0 1 auto; min-width: 64px; display: block; overflow: hidden; text-overflow: ellipsis; }
+.pos-top button.pill .dot { display: inline-block; margin-right: 6px; }
+@media (max-width: 1400px) { .pos-top { gap: 8px; } .pos-top .tbtn { padding: 0 9px; } }
+@media (max-width: 1150px) { .pos-top { gap: 5px; padding: 0 8px; } .pos-top .tbtn { padding: 0 7px; font-size: 12.5px; } .pos-top kbd { display: none; } }

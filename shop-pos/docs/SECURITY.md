@@ -15,6 +15,8 @@ What protects your money records, and the limits you should know.
   data even if someone edits the web page or calls the API directly (this is covered by automated tests).
 - Cashiers cannot see shop totals, other employees' bills, profit or reports. They can only see their own bills.
 
+The assistant ("Jarvis") and the Creditors page need an owner or administrator login, checked by the server. The assistant runs only on the server computer; no data goes to any outside service. It has no write access of its own: changes are sent as the normal dashboard requests, with the same checks and audit log. Employees with the credit permission see each customer's pending amount, not the shop's total.
+
 ## Devices
 - Only the main computer and **paired** counter computers can use ShopPOS. Pairing uses a one‑time 6‑digit code valid for
   15 minutes. Each paired computer gets a secret device key (stored encrypted with the Windows account on that computer).

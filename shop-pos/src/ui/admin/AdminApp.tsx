@@ -7,6 +7,8 @@ import { Overview } from './Overview';
 import { Transactions } from './Transactions';
 import { Approvals } from './Approvals';
 import { CashPage } from './Cash';
+import { Creditors } from './Creditors';
+import { Assistant } from './Assistant';
 import { Expenses } from './Expenses';
 import { Inventory } from './Inventory';
 import { Employees } from './Employees';
@@ -198,7 +200,7 @@ function Setup({ onDone }: { onDone: (token: string, recoveryKey: string) => voi
 }
 
 const NAV: [string, string][] = [
-  ['overview', 'Overview'], ['transactions', 'Transactions'], ['approvals', 'Approvals'], ['cash', 'Cash & drawers'],
+  ['overview', 'Overview'], ['transactions', 'Transactions'], ['approvals', 'Approvals'], ['cash', 'Cash & drawers'], ['creditors', 'Creditors'],
   ['expenses', 'Expenses'], ['inventory', 'Inventory'], ['employees', 'Employees'], ['reports', 'Reports'], ['audit', 'Audit & security'], ['settings', 'Settings'],
 ];
 
@@ -206,7 +208,8 @@ function Shell({ user, onLogout }: { user: AdminUser; onLogout: () => void }) {
   const [page, setPage] = useState(() => location.hash.slice(1) || 'overview');
   const [arg, setArg] = useState<any>(null);
   const [pending, setPending] = useState(0);
-  const go = (p: string, a?: any) => { setPage(p); setArg(a ?? null); location.hash = p; };
+  const [version, setVersion] = useState(0);
+  const go = (p: string, a?: any) => { setPage(p); setVersion((v) => v + 1); setArg(a ?? null); location.hash = p; };
   const refreshBadges = useCallback(() => {
     adminApi.get('/api/admin/refunds?status=pending', { background: true }).then((r) => setPending(r.length)).catch(() => {});
   }, []);
@@ -224,7 +227,7 @@ function Shell({ user, onLogout }: { user: AdminUser; onLogout: () => void }) {
   }, [onLogout]);
 
   const pages: Record<string, React.ReactNode> = {
-    overview: <Overview />, transactions: <Transactions initial={arg} />, approvals: <Approvals />, cash: <CashPage />, expenses: <Expenses />,
+    overview: <Overview />, transactions: <Transactions initial={arg} />, approvals: <Approvals />, cash: <CashPage />, creditors: <Creditors initial={arg} />, expenses: <Expenses />,
     inventory: <Inventory />, employees: <Employees />, reports: <Reports />, audit: <AuditPage />, settings: <SettingsPage initialTab={arg} />,
   };
   return (
@@ -232,16 +235,18 @@ function Shell({ user, onLogout }: { user: AdminUser; onLogout: () => void }) {
       <div className="shell">
         <nav className="side">
           <Brand sub="Owner dashboard" />
-          {NAV.slice(0, 7).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}{k === 'approvals' && pending > 0 && <span className="count">{pending}</span>}</button>)}
+          {NAV.slice(0, 8).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}{k === 'approvals' && pending > 0 && <span className="count">{pending}</span>}</button>)}
           <div className="nav-sec">Analysis & control</div>
-          {NAV.slice(7).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}</button>)}
+          {NAV.slice(8).map(([k, l]) => <button key={k} className={`nav ${page === k ? 'on' : ''}`} onClick={() => go(k)}>{l}</button>)}
           <div className="side-foot">
             <div><div style={{ color: '#fff', fontWeight: 600 }}>{user.fullName}</div><div>{user.role === 'owner' ? 'Owner' : 'Administrator'}</div></div>
             {window.shoppos?.server && <button className="btn sm" onClick={() => window.shoppos!.server!.openPos()}>Open billing screen</button>}
             <button className="btn sm" onClick={onLogout}>Sign out</button>
           </div>
         </nav>
-        <main className="content">{pages[page] ?? pages.overview}</main>
+        {/* A new key reloads the page after the assistant changed something. */}
+        <main className="content" key={version}>{pages[page] ?? pages.overview}</main>
+        <Assistant onChanged={() => { setVersion((v) => v + 1); refreshBadges(); }} />
       </div>
     </AdminContext.Provider>
   );

@@ -35,6 +35,8 @@ Tip: do the tests on a fresh install, then restore a clean backup (or reinstall 
       Google Pay / PhonePe / Paytm: the app must show **₹1.00** and the shop name. Pay it, see it on the shop's UPI app,
       then press Complete.
 
+- [ ] Sell one bill on credit and print it: the customer's name and BALANCE DUE are on the paper.
+
 ## 3. Bluetooth Low Energy printer (only if you have one)
 - [ ] *Scan for printers…* finds it; Test print works.
 - [ ] Long receipts are complete (if not, set chunk size 20 and retest).

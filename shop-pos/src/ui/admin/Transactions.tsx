@@ -3,7 +3,7 @@ import { ExportButtons, RangePicker, adminApi, rangeQuery, useRange, useAdmin } 
 import { Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/components';
 import { formatINR } from '../../shared/money';
 import { fmtDateTime, uuid } from '../lib/api';
-import { SaleBody } from '../pos/dialogs';
+import { CreditRefundHint, SaleBody, refundMethods } from '../pos/dialogs';
 import { printSale } from '../pos/context';
 
 export function Transactions({ initial }: { initial?: { open?: number } }) {
@@ -67,7 +67,7 @@ export function Transactions({ initial }: { initial?: { open?: number } }) {
   );
 }
 
-function AdminSale({ id, onClose }: { id: number; onClose: () => void }) {
+export function AdminSale({ id, onClose }: { id: number; onClose: () => void }) {
   const s = useAsync(() => adminApi.get(`/api/admin/sales/${id}`), [id]);
   const [refund, setRefund] = useState(false);
   const d = s.data;
@@ -114,8 +114,9 @@ function AdminRefund({ sale, onClose, onDone }: { sale: any; onClose: () => void
       }}>Record</button>
     </>}>
       <div className="seg"><button className={type === 'refund' ? 'on' : ''} onClick={() => setType('refund')}>Refund</button><button className={type === 'cancellation' ? 'on' : ''} onClick={() => setType('cancellation')}>Cancel bill ({formatINR(sale.refundable)})</button></div>
+      {sale.credit && <CreditRefundHint c={sale.credit} total={sale.total} />}
       {type === 'refund' && <Field label={`Amount (up to ${formatINR(sale.refundable)})`}><MoneyInput value={amount} onChange={setAmount} autoFocus /></Field>}
-      <Field label="Pay back by"><select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>{(methods.data ?? []).filter((m: any) => m.active).map((m: any) => <option key={m.code} value={m.code}>{m.name}</option>)}</select></Field>
+      <Field label="Pay back by"><select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>{refundMethods((methods.data ?? []).filter((m: any) => m.active), sale).map((m: any) => <option key={m.code} value={m.code}>{m.name}</option>)}</select></Field>
       {isCash && <Field label="Cash paid from which drawer" hint="The drawer must be open; the refund is deducted from its expected cash."><select className="select" value={registerId} onChange={(e) => setRegisterId(e.target.value)}>{(regs.data ?? []).map((r: any) => <option key={r.id} value={r.id}>{r.name}{r.openSession ? '' : ' (closed)'}</option>)}</select></Field>}
       <Field label="Reason"><input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
     </Modal>

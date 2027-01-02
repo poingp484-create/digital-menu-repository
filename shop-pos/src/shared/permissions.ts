@@ -10,6 +10,7 @@ export const CASHIER_PERMISSIONS = {
   'pos.drawer_open': 'Open the cash drawer with an opening balance',
   'pos.drawer_close': 'Close the cash drawer (blind count)',
   'pos.cash_payout': 'Record cash paid out of the drawer (expenses)',
+  'pos.credit': 'Sell on credit, add credit customers and take their payments',
   'pos.stock_view': 'See stock levels when searching products',
 } as const;
 

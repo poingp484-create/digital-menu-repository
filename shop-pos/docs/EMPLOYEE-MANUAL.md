@@ -56,6 +56,11 @@ filled in.
 - Add a customer name/phone/GSTIN if the customer wants a GST invoice. Tick **Inter-state** for IGST.
 - Prices come from the product list; employees cannot change product prices.
 
+## Selling on credit (if allowed)
+1. Enter the bill and choose **Credit**. 2. Search the customer by name or phone, or press **+ New customer**. 3. Press **Complete sale**.
+If they pay a part now, use **Split…**: one row for what they pay, one row **Credit** for the rest.
+When they come to pay, press **Credit** at the top, choose the customer and press **Receive payment**. Put the cash in the drawer.
+
 ## My bills — `F4`
 Shows **only your own** bills for today / last 7 days. Open a bill to see details, print the receipt or request a refund.
 Printing a receipt **again** is marked **DUPLICATE** and needs the *reprint* permission.

@@ -4,6 +4,8 @@ import { qrSvg, upiPayUrl } from '../../shared/upi';
 import { MoneyInput, Modal, errMsg, toast } from '../lib/components';
 import { uuid } from '../lib/api';
 import { formatINR } from '../../shared/money';
+import { CREDIT_METHOD } from '../../shared/credit';
+import { CreditorPicker, type Creditor } from './credit';
 
 export interface PaymentLine { method: string; amount: number; tendered?: number; reference?: string }
 
@@ -24,9 +26,10 @@ export function usePaymentState() {
   const [reference, setReference] = useState('');
   // Total of the bill last printed with a UPI QR code (so the paid receipt need not be printed again).
   const [qrBillTotal, setQrBillTotal] = useState<number | null>(null);
+  const [creditor, setCreditor] = useState<Creditor | null>(null);
   const m = boot.paymentMethods.find((x) => x.code === method) ?? boot.paymentMethods[0];
-  const reset = () => { setPaid(null); setReference(''); setQrBillTotal(null); setMethod(boot.paymentMethods[0]?.code ?? 'cash'); };
-  return { method, setMethod, paid, setPaid, reference, setReference, qrBillTotal, setQrBillTotal, kind: m?.kind ?? 'cash', methodObj: m, reset, methods: boot.paymentMethods };
+  const reset = () => { setPaid(null); setReference(''); setQrBillTotal(null); setCreditor(null); setMethod(boot.paymentMethods[0]?.code ?? 'cash'); };
+  return { method, setMethod, paid, setPaid, reference, setReference, qrBillTotal, setQrBillTotal, creditor, setCreditor, credit: m?.code === CREDIT_METHOD, kind: m?.kind ?? 'cash', methodObj: m, reset, methods: boot.paymentMethods };
 }
 
 export type PaymentState = ReturnType<typeof usePaymentState>;
@@ -39,6 +42,7 @@ export function singlePayment(total: number | null, s: PaymentState): { payments
     if (tendered < total) return { error: `Customer paid ${formatINR(total - tendered)} less than the bill` };
     return { payments: [{ method: s.method, amount: total, tendered }] };
   }
+  if (s.credit && !s.creditor) return { error: 'Choose the customer who is buying on credit' };
   return { payments: [{ method: s.method, amount: total, reference: s.reference.trim() || undefined }] };
 }
 
@@ -126,6 +130,12 @@ export function PaymentFields(props: { total: number | null; s: PaymentState; pa
             </div>
           ) : null}
         </div>
+      ) : s.credit ? (
+        <div className="col">
+          <span className="qlabel">Customer who pays later</span>
+          <CreditorPicker value={s.creditor} onPick={s.setCreditor} autoFocus />
+          <span className="small faint">If they pay a part now, use Split… with Credit for the rest.</span>
+        </div>
       ) : (
         <div className="col">
           <label className="qlabel" htmlFor="ref">{s.kind === 'upi' ? 'UPI reference (optional)' : s.kind === 'card' ? 'Card / approval no. (optional)' : 'Reference (optional)'}</label>
@@ -133,10 +143,15 @@ export function PaymentFields(props: { total: number | null; s: PaymentState; pa
         </div>
       )}
       {s.kind === 'upi' && <UpiPanel total={total} s={s} billBody={props.billBody} />}
-      <div className={`change-box ${change === null ? '' : change >= 0 ? 'ok' : 'short'}`}>
+      {s.credit ? (
+        <div className="change-box">
+          <div className="qlabel">Goes on credit</div>
+          <div className="v">{total ? formatINR(total) : '—'}</div>
+        </div>
+      ) : <div className={`change-box ${change === null ? '' : change >= 0 ? 'ok' : 'short'}`}>
         <div className="qlabel">{change !== null && change < 0 ? 'Amount short' : 'Change to return'}</div>
         <div className="v" data-testid="change">{s.kind !== 'cash' ? formatINR(0) : change === null ? (total ? formatINR(0) : '—') : formatINR(Math.abs(change))}</div>
-      </div>
+      </div>}
     </>
   );
 }
@@ -222,12 +237,14 @@ export function useSubmitSale() {
   return { submit, busy };
 }
 
-export function SplitDialog(props: { total: number; methods: PaymentMethod[]; onClose: () => void; onConfirm: (p: PaymentLine[]) => void }) {
+export function SplitDialog(props: { total: number; methods: PaymentMethod[]; onClose: () => void; onConfirm: (p: PaymentLine[], creditorId?: number) => void }) {
   const [lines, setLines] = useState<{ method: string; amount: number | null; tendered: number | null }[]>(() => {
     const upi = props.methods.find((m) => m.kind === 'upi') ?? props.methods[1] ?? props.methods[0];
     const cash = props.methods.find((m) => m.kind === 'cash') ?? props.methods[0];
     return [{ method: upi.code, amount: null, tendered: null }, { method: cash.code, amount: null, tendered: null }];
   });
+  const [creditor, setCreditor] = useState<Creditor | null>(null);
+  const onCredit = lines.some((l) => l.method === CREDIT_METHOD);
   const kind = (code: string) => props.methods.find((m) => m.code === code)?.kind ?? 'other';
   const assigned = lines.reduce((a, l) => a + (l.amount ?? 0), 0);
   const remaining = props.total - assigned;
@@ -238,13 +255,14 @@ export function SplitDialog(props: { total: number; methods: PaymentMethod[]; on
       if (!l.amount) return 'Every row needs an amount (remove empty rows)';
       if (kind(l.method) === 'cash' && l.tendered !== null && l.tendered < l.amount) return 'Cash received is less than the cash amount';
     }
+    if (onCredit && !creditor) return 'Choose the customer who is buying on credit';
     return null;
-  }, [lines, remaining]);
+  }, [lines, remaining, onCredit, creditor]);
   const set = (i: number, k: Partial<(typeof lines)[0]>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...k } : l)));
   return (
     <Modal title={`Split payment · ${formatINR(props.total)}`} onClose={props.onClose} footer={<>
       <button className="btn" onClick={props.onClose}>Cancel</button>
-      <button className="btn primary" disabled={!!error} onClick={() => props.onConfirm(lines.map((l) => ({ method: l.method, amount: l.amount!, ...(kind(l.method) === 'cash' ? { tendered: l.tendered ?? l.amount! } : {}) })))}>Complete sale</button>
+      <button className="btn primary" disabled={!!error} onClick={() => props.onConfirm(lines.map((l) => ({ method: l.method, amount: l.amount!, ...(kind(l.method) === 'cash' ? { tendered: l.tendered ?? l.amount! } : {}) })), onCredit ? creditor!.id : undefined)}>Complete sale</button>
     </>}>
       {lines.map((l, i) => (
         <div key={i} className="row" style={{ alignItems: 'flex-end' }}>
@@ -263,7 +281,8 @@ export function SplitDialog(props: { total: number; methods: PaymentMethod[]; on
         <button className="btn sm" onClick={() => setLines((ls) => [...ls, { method: props.methods[0].code, amount: remaining > 0 ? remaining : null, tendered: null }])}>+ Add method</button>
         {remaining > 0 && <button className="btn sm ghost" onClick={() => { const i = lines.findIndex((l) => !l.amount); if (i >= 0) set(i, { amount: remaining }); }}>Fill remaining {formatINR(remaining)}</button>}
       </div>
-      <div className="row"><span className={error ? 'muted' : ''} style={{ color: error ? 'var(--red)' : 'var(--green)' }}>{error ?? 'Fully paid'}</span><span className="right">Change to return: <b>{formatINR(change)}</b></span></div>
+      {onCredit && <div className="col" style={{ gap: 6 }}><span className="qlabel">Customer who pays later</span><CreditorPicker value={creditor} onPick={setCreditor} /></div>}
+      <div className="row"><span className={error ? 'muted' : ''} style={{ color: error ? 'var(--red)' : 'var(--green)' }}>{error ?? (onCredit ? 'Complete: the credit part stays pending' : 'Fully paid')}</span><span className="right">Change to return: <b>{formatINR(change)}</b></span></div>
     </Modal>
   );
 }

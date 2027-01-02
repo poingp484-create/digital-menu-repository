@@ -384,5 +384,63 @@ CREATE INDEX idx_products_deleted ON products(deleted_at);
 `,
   },
   // Version 3 was used by a withdrawn update (shift cash records, screen lock) that has run on real shop databases.
-  // Never reuse it: the next migration must be version 4 and must cope with those extra columns and triggers.
+  // Never reuse it, and expect its extra columns and triggers to exist in some databases.
+  {
+    version: 4,
+    name: 'customer credit',
+    sql: `
+CREATE TABLE creditors (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  phone TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL
+);
+ALTER TABLE sales ADD COLUMN creditor_id INTEGER REFERENCES creditors(id);
+CREATE INDEX idx_sales_creditor ON sales(creditor_id);
+
+CREATE TABLE credit_payments (
+  id INTEGER PRIMARY KEY,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  creditor_id INTEGER NOT NULL REFERENCES creditors(id),
+  amount INTEGER NOT NULL CHECK (amount > 0),
+  method_code TEXT NOT NULL,
+  method_name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('cash','upi','card','other')),
+  note TEXT NOT NULL DEFAULT '',
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  device_id INTEGER REFERENCES devices(id),
+  cash_session_id INTEGER REFERENCES cash_sessions(id),
+  created_at TEXT NOT NULL,
+  biz_date TEXT NOT NULL,
+  voided INTEGER NOT NULL DEFAULT 0,
+  void_reason TEXT,
+  voided_by INTEGER REFERENCES users(id),
+  voided_at TEXT
+);
+CREATE INDEX idx_credit_payments_creditor ON credit_payments(creditor_id);
+CREATE INDEX idx_credit_payments_session ON credit_payments(cash_session_id);
+
+CREATE TABLE credit_allocations (
+  id INTEGER PRIMARY KEY,
+  payment_id INTEGER NOT NULL REFERENCES credit_payments(id),
+  sale_id INTEGER NOT NULL REFERENCES sales(id),
+  amount INTEGER NOT NULL CHECK (amount > 0)
+);
+CREATE INDEX idx_credit_allocations_sale ON credit_allocations(sale_id);
+CREATE INDEX idx_credit_allocations_payment ON credit_allocations(payment_id);
+
+INSERT INTO payment_methods(code, name, kind, sort) SELECT 'on_credit', 'Credit', 'other', COALESCE(MAX(sort),0)+1 FROM payment_methods;
+
+CREATE TRIGGER credit_payments_no_delete BEFORE DELETE ON credit_payments BEGIN SELECT RAISE(ABORT, 'Credit payments cannot be deleted; cancel them instead'); END;
+CREATE TRIGGER credit_payments_only_void BEFORE UPDATE ON credit_payments
+  WHEN OLD.voided = 1
+    OR NEW.amount IS NOT OLD.amount OR NEW.creditor_id IS NOT OLD.creditor_id OR NEW.method_code IS NOT OLD.method_code OR NEW.kind IS NOT OLD.kind
+    OR NEW.cash_session_id IS NOT OLD.cash_session_id OR NEW.user_id IS NOT OLD.user_id OR NEW.created_at IS NOT OLD.created_at
+  BEGIN SELECT RAISE(ABORT, 'Credit payments cannot be edited'); END;
+CREATE TRIGGER credit_allocations_no_update BEFORE UPDATE ON credit_allocations BEGIN SELECT RAISE(ABORT, 'Credit payments cannot be edited'); END;
+CREATE TRIGGER credit_allocations_no_delete BEFORE DELETE ON credit_allocations BEGIN SELECT RAISE(ABORT, 'Credit payments cannot be deleted'); END;
+`,
+  },
 ];

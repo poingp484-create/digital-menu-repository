@@ -3,6 +3,7 @@ import { Field, Modal, MoneyInput, errMsg, toast, useAsync } from '../lib/compon
 import { posApi, printSale, usePos } from './context';
 import { fmtDateTime, fmtTime, uuid } from '../lib/api';
 import { formatINR, formatQty } from '../../shared/money';
+import { CREDIT_METHOD } from '../../shared/credit';
 
 export function DrawerOpenPanel({ onOpened }: { onOpened: () => void }) {
   const { can, boot } = usePos();
@@ -159,14 +160,14 @@ export function MyBills({ onClose, onRefund }: { onClose: () => void; onRefund: 
   );
 }
 
-export function BillDetail({ id, onClose, onRefund }: { id: number; onClose: () => void; onRefund: (sale: any) => void }) {
+export function BillDetail({ id, onClose, onRefund }: { id: number; onClose: () => void; onRefund?: (sale: any) => void }) {
   const { can } = usePos();
   const s = useAsync(() => posApi.get(`/api/pos/sales/${id}`), [id]);
   const d = s.data;
   const printed = d?.prints?.some((p: any) => p.status === 'printed');
   return (
     <Modal title={d ? `Bill ${d.bill_no}` : 'Bill'} onClose={onClose} footer={d && <>
-      {can('pos.refund_request') && d.refundable > 0 && <button className="btn" onClick={() => onRefund(d)}>Refund / cancel…</button>}
+      {onRefund && can('pos.refund_request') && d.refundable > 0 && <button className="btn" onClick={() => onRefund(d)}>Refund / cancel…</button>}
       <span className="spacer" />
       {(!printed || can('pos.reprint')) && <button className="btn primary" onClick={() => printSale(d.id, { duplicate: printed })}>{printed ? 'Print duplicate' : 'Print receipt'}</button>}
     </>}>
@@ -194,6 +195,12 @@ export function SaleBody({ d }: { d: any }) {
         {d.payments.map((p: any) => <div key={p.id}><span className="muted">{p.method_name}{p.reference ? ` (${p.reference})` : ''}</span><span className="num">{formatINR(p.amount)}</span></div>)}
         <div><span className="muted">Received</span><span className="num">{formatINR(d.amount_received)}</span></div>
         <div><span className="muted">Change returned</span><span className="num">{formatINR(d.change_returned)}</span></div>
+        {d.credit && <>
+          <div><span className="muted">On credit to {d.credit.creditor_name}</span><span className="num">{formatINR(d.credit.credit)}</span></div>
+          {d.credit.credit_refunded > 0 && <div><span className="muted">Credit taken back (refund)</span><span className="num">−{formatINR(d.credit.credit_refunded)}</span></div>}
+          <div><span className="muted">Paid later</span><span className="num">−{formatINR(d.credit.paid)}</span></div>
+          <div className="grand"><span>Still pending</span><span className="num">{formatINR(d.credit.pending)}</span></div>
+        </>}
       </div>
       {d.refunds.length > 0 && (
         <div className="col">
@@ -201,7 +208,7 @@ export function SaleBody({ d }: { d: any }) {
           {d.refunds.map((f: any) => (
             <div key={f.id} className="row small">
               <span className={`badge ${f.status === 'approved' ? 'amber' : f.status === 'rejected' ? 'grey' : ''}`}>{f.status}</span>
-              <span>{f.type} {formatINR(f.amount)} by {f.method_code} · {f.reason}</span>
+              <span>{f.type} {formatINR(f.amount)} by {f.method_code === CREDIT_METHOD ? 'credit' : f.method_code} · {f.reason}</span>
               <span className="muted right">{f.refund_no ?? ''}</span>
             </div>
           ))}
@@ -209,6 +216,16 @@ export function SaleBody({ d }: { d: any }) {
       )}
     </>
   );
+}
+
+/** "Credit" lowers what the customer owes, so it is offered only on bills sold on credit. */
+export function refundMethods<T extends { code: string; name: string }>(methods: T[], sale: any): { code: string; name: string }[] {
+  const money = methods.filter((m) => m.code !== CREDIT_METHOD);
+  return sale?.credit ? [{ code: CREDIT_METHOD, name: 'Credit (lower what they owe)' }, ...money] : money;
+}
+
+export function CreditRefundHint({ c, total }: { c: any; total: number }) {
+  return <div className="alert warn">Sold on credit to {c.creditor_name}: {formatINR(c.pending)} is still owed and {formatINR(total - c.credit + c.paid)} was paid. Choose "Credit" to take it off what they owe; give money back only for the part they paid.</div>;
 }
 
 export function RefundDialog({ initialSale, onClose }: { initialSale: any; onClose: () => void }) {
@@ -261,6 +278,7 @@ export function RefundDialog({ initialSale, onClose }: { initialSale: any; onClo
       {sale && (
         <>
           <div className="alert info">Bill total {formatINR(sale.total)} · paid by {sale.payments.map((p: any) => p.method_name).join(' + ')} · can still refund <b>{formatINR(sale.refundable)}</b></div>
+          {sale.credit && <CreditRefundHint c={sale.credit} total={sale.total} />}
           {sale.refundable <= 0 ? <div className="alert warn">Nothing left to refund on this bill (or a request is already waiting for approval).</div> : (
             <>
               <div className="seg">
@@ -271,7 +289,7 @@ export function RefundDialog({ initialSale, onClose }: { initialSale: any; onClo
                 {type === 'refund' ? <Field label="Refund amount"><MoneyInput value={amount} onChange={setAmount} /></Field> : <Field label="Amount"><div className="input" style={{ display: 'flex', alignItems: 'center' }}>{formatINR(sale.refundable)}</div></Field>}
                 <Field label="Pay back by">
                   <select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
-                    {boot.paymentMethods.map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}
+                    {refundMethods(boot.paymentMethods, sale).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}
                   </select>
                 </Field>
               </div>

@@ -61,3 +61,28 @@
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two, .split3 { grid-template-columns: 1fr; }
 }
+
+/* Assistant */
+.asst-fab { position: fixed; right: 22px; bottom: 20px; z-index: 20; height: 42px; padding: 0 18px; border-radius: 21px; border: 0; background: var(--navy-700); color: #fff; font-weight: 640; cursor: pointer; box-shadow: var(--shadow-lg); }
+.asst-fab:hover { background: var(--navy-800); }
+.asst-fab:focus-visible { outline: 2px solid var(--navy-500); outline-offset: 2px; }
+.asst { position: fixed; right: 20px; bottom: 20px; z-index: 20; width: min(460px, calc(100vw - 40px)); height: min(640px, calc(100vh - 40px)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-lg); overflow: hidden; }
+.asst-h { display: flex; align-items: center; padding: 10px 14px; background: var(--navy-900); color: #fff; }
+.asst-h .small { color: #9fb0c9; }
+.asst-h .btn { color: #dfe6f1; }
+.asst-b { flex: 1; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.asst-m { max-width: 94%; display: flex; flex-direction: column; gap: 8px; }
+.asst-m.me { align-self: flex-end; }
+.asst-m.bot { align-self: flex-start; }
+.asst-t { padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.asst-m.me .asst-t { background: var(--navy-700); color: #fff; }
+.asst-m.bot .asst-t { background: var(--navy-50); color: var(--ink); }
+.asst-m.failed .asst-t { background: var(--red-bg); color: var(--red); }
+.asst-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.asst-btns .btn { height: auto; min-height: 30px; white-space: normal; text-align: left; padding-top: 4px; padding-bottom: 4px; }
+.asst-table { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.asst-table .t { font-size: 12.5px; }
+.asst-table .t th, .asst-table .t td { padding: 6px 8px; }
+.asst-table .note { color: var(--red); }
+.asst-f { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.content .page { padding-bottom: 84px; }

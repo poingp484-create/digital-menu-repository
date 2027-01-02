@@ -44,6 +44,22 @@ expected vs counted cash and the **discrepancy** (an alert is raised above the l
 default ₹100). Record **withdrawals** (e.g. cash taken to the bank) and **deposits** (top-ups) with a reason —
 every movement is logged with time, person and reason, and can never be overwritten. Closed sessions are final.
 
+## Creditors (customers who pay later)
+- **Selling on credit:** on the billing screen choose **Credit** as the payment method and pick or add the customer. For part now and the rest later, use **Split…** with Credit for the rest. The receipt shows the customer's name and the balance due.
+- **Creditors page:** every customer with the total pending. Click one to see each bill with its total, what was paid later and what is pending; click a bill to open it. **Change name or phone** renames the customer.
+- **Receive payment** settles the oldest bill first; **Pay this bill** settles one bill. Cash put into a drawer is added to that drawer's expected cash; cash "kept outside the drawers" is not.
+- A payment entered by mistake can be cancelled with a reason, until the drawer it went into is closed. Payments are never deleted.
+- **Refunds:** choose "Credit" to lower what the customer owes, or another method to return money they already paid.
+- Credit counts as a sale on the day of the bill, but never as money received.
+- **Employees** cannot use credit until you tick "Sell on credit…" for them in Employees → Edit.
+
+## Jarvis, the assistant
+Press **Ask Jarvis** (or `Ctrl+J`) on any dashboard page and type what you need. Examples: *Add product Blue Pen price 10 cost 6 stock 100* · *Check my SKU codes* · *Change price of Blue Pen to 12* · *Add 50 to stock of Blue Pen* · *Ramesh paid 500 by UPI* · *Who owes me money?* · *Sales this month* · *Make a backup*. Type *help* for the full list.
+- A new product or credit customer is added straight away when everything needed is clear, with an **Undo** button. Every other change waits until you press the button or type *yes*.
+- **Check my SKU codes** lists all codes in number order and marks look-alikes, skipped numbers, the same product entered twice and codes that do not fit, and can correct badly written ones.
+- It runs on this computer without internet and sends nothing out. It understands shop requests in English; it is not a general AI, so it cannot chat about other things.
+- Only the owner and administrators have it. Everything it changes is checked and written to the audit log like any other change.
+
 ## Expenses
 Record expenses by category, payment method, and whether the cash came out of a drawer. Attach a photo or PDF of
 the receipt. Mistakes are **voided** with a reason (kept in the record), never deleted.

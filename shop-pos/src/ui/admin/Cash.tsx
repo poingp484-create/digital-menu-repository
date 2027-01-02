@@ -17,7 +17,7 @@ export function CashPage() {
         <ExportButtons type="cash" range={range} />
         <button className="btn primary" onClick={() => setOpening(true)}>Open a drawer</button>
       </div>
-      <div className="alert info">Expected cash = opening cash + cash received − change returned − cash expenses − withdrawals + deposits − cash refunds. UPI and card payments are never part of drawer cash.</div>
+      <div className="alert info">Expected cash = opening cash + cash received − change returned − cash expenses − withdrawals + deposits − cash refunds + cash received for credit bills. UPI and card payments are never part of drawer cash.</div>
       <RangePicker value={range} onChange={setRange} />
       <div className="panel table-wrap">
         <table className="t">
@@ -33,7 +33,7 @@ export function CashPage() {
                   <td>{s.opened_by_name}</td>
                   <td className="num">{formatINR(s.opening_cash)}</td>
                   <td className="num">{formatINR(b.cashSales)}</td>
-                  <td className="num small">−{formatINR(b.cashExpenses + b.withdrawals + b.cashRefunds)} / +{formatINR(b.deposits)}</td>
+                  <td className="num small">−{formatINR(b.cashExpenses + b.withdrawals + b.cashRefunds)} / +{formatINR(b.deposits + b.creditCash)}</td>
                   <td className="num" style={{ fontWeight: 600 }}>{formatINR(s.status === 'closed' ? s.expected_cash : b.expectedCash)}</td>
                   <td className="num">{s.counted_cash === null ? '—' : formatINR(s.counted_cash)}</td>
                   <td className="num" style={{ color: s.discrepancy ? 'var(--red)' : undefined, fontWeight: s.discrepancy ? 650 : undefined }}>{s.discrepancy === null ? '—' : formatINR(s.discrepancy)}</td>
@@ -95,6 +95,7 @@ function SessionDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <div><span>− Withdrawals</span><span className="num">{formatINR(b.withdrawals)}</span></div>
             <div><span>+ Deposits</span><span className="num">{formatINR(b.deposits)}</span></div>
             <div><span>− Cash refunds</span><span className="num">{formatINR(b.cashRefunds)}</span></div>
+            <div><span>+ Cash received for credit bills</span><span className="num">{formatINR(b.creditCash)}</span></div>
             <div className="strong"><span>Expected cash in drawer</span><span className="num">{formatINR(d.status === 'closed' ? d.expected_cash : b.expectedCash)}</span></div>
             {d.status === 'closed' && <>
               <div><span>Counted by {d.closed_by_name} ({fmtDateTime(d.closed_at)})</span><span className="num">{formatINR(d.counted_cash)}</span></div>
@@ -107,10 +108,11 @@ function SessionDetail({ id, onClose }: { id: number; onClose: () => void }) {
             <h3 style={{ marginTop: 8 }}>Movements</h3>
             {[...d.movements.map((m: any) => ({ t: m.created_at, l: `${m.type === 'withdrawal' ? 'Withdrawal' : 'Deposit'}: ${m.reason} (${m.user_name})`, v: m.type === 'withdrawal' ? -m.amount : m.amount })),
               ...d.expenses.map((e: any) => ({ t: e.created_at, l: `Expense: ${e.category} · ${e.description}${e.voided ? ' (voided)' : ''}`, v: -e.amount })),
-              ...d.refunds.map((f: any) => ({ t: f.decided_at, l: `Refund ${f.refund_no} on ${f.bill_no}`, v: -f.amount }))]
+              ...d.refunds.map((f: any) => ({ t: f.decided_at, l: `Refund ${f.refund_no} on ${f.bill_no}`, v: -f.amount })),
+              ...d.creditPayments.map((p: any) => ({ t: p.created_at, l: `Credit payment from ${p.name}`, v: p.amount }))]
               .sort((a, z) => String(a.t).localeCompare(String(z.t)))
               .map((x, i) => <div key={i} className="row small"><span className="muted" style={{ width: 120 }}>{fmtDateTime(x.t)}</span><span className="grow">{x.l}</span><span className="num">{formatINR(x.v)}</span></div>)}
-            {d.movements.length + d.expenses.length + d.refunds.length === 0 && <span className="muted small">No cash movements.</span>}
+            {d.movements.length + d.expenses.length + d.refunds.length + d.creditPayments.length === 0 && <span className="muted small">No cash movements.</span>}
           </div>
         </div>
       )}

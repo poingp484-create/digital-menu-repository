@@ -3,6 +3,8 @@ import type { Db, Row } from './db';
 import { bizDate } from './db';
 import { ApiError } from './http';
 import { cashBreakdown } from './services';
+import { listCreditors } from './credit';
+import { CREDIT_METHOD } from '../shared/credit';
 import type { Column, Report } from './exporters';
 
 export interface Range {
@@ -35,15 +37,15 @@ export function previousRange(r: Range): Range {
   return { from: shift(r.from, -n), to: shift(r.from, -1) };
 }
 
-function salesTotals(db: Db, r: Range) {
+export function salesTotals(db: Db, r: Range) {
   const s = db.get<Row>(
     `SELECT COUNT(*) bills, COALESCE(SUM(total),0) gross, COALESCE(SUM(discount_total),0) discounts,
             COALESCE(SUM(cgst+sgst+igst),0) tax FROM sales WHERE biz_date BETWEEN ? AND ?`, r.from, r.to)!;
   const refunds = db.get<Row>(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) v FROM refunds WHERE status='approved' AND biz_date BETWEEN ? AND ?`, r.from, r.to)!;
   const methods = db.all<Row>(
-    `SELECT p.kind, COALESCE(SUM(p.amount),0) amount, COALESCE(SUM(p.tendered),0) tendered, COALESCE(SUM(p.change),0) change, COUNT(*) n
-       FROM sale_payments p JOIN sales s ON s.id = p.sale_id WHERE s.biz_date BETWEEN ? AND ? GROUP BY p.kind`, r.from, r.to);
-  const byKind = (k: string) => methods.find((m) => m.kind === k) ?? { amount: 0, tendered: 0, change: 0, n: 0 };
+    `SELECT CASE WHEN p.method_code = '${CREDIT_METHOD}' THEN 'credit' ELSE p.kind END k, COALESCE(SUM(p.amount),0) amount, COALESCE(SUM(p.tendered),0) tendered, COALESCE(SUM(p.change),0) change, COUNT(*) n
+       FROM sale_payments p JOIN sales s ON s.id = p.sale_id WHERE s.biz_date BETWEEN ? AND ? GROUP BY k`, r.from, r.to);
+  const byKind = (k: string) => methods.find((m) => m.k === k) ?? { amount: 0, tendered: 0, change: 0, n: 0 };
   const expenses = db.get<Row>(`SELECT COUNT(*) n, COALESCE(SUM(amount),0) v FROM expenses WHERE voided = 0 AND expense_date BETWEEN ? AND ?`, r.from, r.to)!;
   return {
     bills: s.bills as number,
@@ -60,6 +62,8 @@ function salesTotals(db: Db, r: Range) {
     upi: byKind('upi').amount as number,
     card: byKind('card').amount as number,
     other: byKind('other').amount as number,
+    credit: byKind('credit').amount as number,
+    creditCollected: db.get<{ v: number }>('SELECT COALESCE(SUM(amount),0) v FROM credit_payments WHERE voided = 0 AND biz_date BETWEEN ? AND ?', r.from, r.to)!.v,
     expenses: expenses.v as number,
     expenseCount: expenses.n as number,
   };
@@ -167,6 +171,8 @@ export const REPORT_TYPES: Record<string, string> = {
   inventory: 'Inventory & stock value',
   'stock-movements': 'Stock movements',
   refunds: 'Refunds & cancellations',
+  creditors: 'Credit customers',
+  'credit-payments': 'Credit payments received',
   gst: 'GST summary',
   attendance: 'Attendance',
   audit: 'Audit log',
@@ -186,14 +192,15 @@ export function buildReport(db: Db, type: string, r: Range, q: URLSearchParams):
                 (SELECT COALESCE(SUM(p.amount),0) FROM sale_payments p JOIN sales x ON x.id=p.sale_id WHERE ${expr.replace(/biz_date/g, 'x.biz_date')} = ${expr} AND x.biz_date BETWEEN ?1 AND ?2 AND p.kind='cash') cash,
                 (SELECT COALESCE(SUM(p.amount),0) FROM sale_payments p JOIN sales x ON x.id=p.sale_id WHERE ${expr.replace(/biz_date/g, 'x.biz_date')} = ${expr} AND x.biz_date BETWEEN ?1 AND ?2 AND p.kind='upi') upi,
                 (SELECT COALESCE(SUM(p.amount),0) FROM sale_payments p JOIN sales x ON x.id=p.sale_id WHERE ${expr.replace(/biz_date/g, 'x.biz_date')} = ${expr} AND x.biz_date BETWEEN ?1 AND ?2 AND p.kind='card') card,
-                (SELECT COALESCE(SUM(p.amount),0) FROM sale_payments p JOIN sales x ON x.id=p.sale_id WHERE ${expr.replace(/biz_date/g, 'x.biz_date')} = ${expr} AND x.biz_date BETWEEN ?1 AND ?2 AND p.kind='other') other,
+                (SELECT COALESCE(SUM(p.amount),0) FROM sale_payments p JOIN sales x ON x.id=p.sale_id WHERE ${expr.replace(/biz_date/g, 'x.biz_date')} = ${expr} AND x.biz_date BETWEEN ?1 AND ?2 AND p.kind='other' AND p.method_code <> '${CREDIT_METHOD}') other,
+                (SELECT COALESCE(SUM(p.amount),0) FROM sale_payments p JOIN sales x ON x.id=p.sale_id WHERE ${expr.replace(/biz_date/g, 'x.biz_date')} = ${expr} AND x.biz_date BETWEEN ?1 AND ?2 AND p.method_code = '${CREDIT_METHOD}') credit,
                 (SELECT COALESCE(SUM(f.amount),0) FROM refunds f WHERE f.status='approved' AND ${expr.replace(/biz_date/g, 'f.biz_date')} = ${expr} AND f.biz_date BETWEEN ?1 AND ?2) refunds
            FROM sales WHERE biz_date BETWEEN ?1 AND ?2 GROUP BY period ORDER BY period`, r.from, r.to);
       rows.forEach((x) => (x.net = x.gross - x.refunds));
       const t = salesTotals(db, r);
       return {
         ...base, title: `Sales summary (${g === 'day' ? 'daily' : g + 'ly'})`,
-        columns: [c('period', 'Period'), c('bills', 'Bills', 'number'), c('subtotal', 'Subtotal', 'money'), c('discounts', 'Discounts', 'money'), c('tax', 'GST', 'money'), c('gross', 'Gross sales', 'money'), c('refunds', 'Refunds', 'money'), c('net', 'Net sales', 'money'), c('cash', 'Cash', 'money'), c('upi', 'UPI', 'money'), c('card', 'Card', 'money'), c('other', 'Other', 'money')],
+        columns: [c('period', 'Period'), c('bills', 'Bills', 'number'), c('subtotal', 'Subtotal', 'money'), c('discounts', 'Discounts', 'money'), c('tax', 'GST', 'money'), c('gross', 'Gross sales', 'money'), c('refunds', 'Refunds', 'money'), c('net', 'Net sales', 'money'), c('cash', 'Cash', 'money'), c('upi', 'UPI', 'money'), c('card', 'Card', 'money'), c('other', 'Other', 'money'), c('credit', 'On credit', 'money')],
         rows,
         summary: [
           { label: 'Bills', value: t.bills, type: 'number' }, { label: 'Gross sales', value: t.grossSales, type: 'money' },
@@ -238,14 +245,17 @@ export function buildReport(db: Db, type: string, r: Range, q: URLSearchParams):
     }
     case 'payments': {
       const rows = db.all(
-        `SELECT p.method_name, p.kind, COUNT(*) n, SUM(p.amount) amount, SUM(p.tendered) tendered, SUM(p.change) change
+        `SELECT p.method_code, p.method_name, p.kind, COUNT(*) n, SUM(p.amount) amount, SUM(p.tendered) tendered, SUM(p.change) change
            FROM sale_payments p JOIN sales s ON s.id = p.sale_id WHERE s.biz_date BETWEEN ? AND ? GROUP BY p.method_code ORDER BY amount DESC`, r.from, r.to);
       const total = rows.reduce((a, x) => a + x.amount, 0);
+      const credit = rows.filter((x) => x.method_code === CREDIT_METHOD).reduce((a, x) => a + x.amount, 0);
+      rows.forEach((x) => { if (x.method_code === CREDIT_METHOD) x.tendered = 0; });
       rows.forEach((x) => (x.share = total ? (x.amount * 100) / total : 0));
       return {
         ...base,
         columns: [c('method_name', 'Method'), c('kind', 'Type'), c('n', 'Payments', 'number'), c('amount', 'Amount', 'money'), c('share', 'Share', 'percent'), c('tendered', 'Received', 'money'), c('change', 'Change', 'money')],
-        rows, summary: [{ label: 'Total collected', value: total, type: 'money' }],
+        rows, summary: [{ label: 'Total collected', value: total - credit, type: 'money' }, ...(credit ? [{ label: 'Sold on credit (not collected)', value: credit, type: 'money' as const }] : []),
+          ...((v) => (v ? [{ label: 'Collected for earlier credit bills', value: v, type: 'money' as const }] : []))(salesTotals(db, r).creditCollected)],
       };
     }
     case 'expenses': {
@@ -271,15 +281,33 @@ export function buildReport(db: Db, type: string, r: Range, q: URLSearchParams):
         const b = cashBreakdown(db, s.id);
         return {
           id: s.id, register: s.register, opened_at: s.opened_at, opened_by: s.opened_by_name, opening: s.opening_cash, cash_received: b.cashReceived,
-          change: b.changeReturned, expenses: b.cashExpenses, withdrawals: b.withdrawals, deposits: b.deposits, refunds: b.cashRefunds,
+          change: b.changeReturned, expenses: b.cashExpenses, withdrawals: b.withdrawals, deposits: b.deposits, refunds: b.cashRefunds, credit: b.creditCash,
           expected: s.status === 'closed' ? s.expected_cash : b.expectedCash, counted: s.counted_cash, discrepancy: s.discrepancy, status: s.status, closed_by: s.closed_by_name ?? '',
         };
       });
       return {
         ...base,
-        columns: [c('id', 'Session', 'number'), c('register', 'Counter'), c('opened_at', 'Opened', 'datetime'), c('opening', 'Opening', 'money'), c('cash_received', 'Cash recd', 'money'), c('change', 'Change', 'money'), c('expenses', 'Expenses', 'money'), c('withdrawals', 'Withdrawn', 'money'), c('deposits', 'Deposited', 'money'), c('refunds', 'Refunds', 'money'), c('expected', 'Expected', 'money'), c('counted', 'Counted', 'money'), c('discrepancy', 'Difference', 'money'), c('status', 'Status')],
+        columns: [c('id', 'Session', 'number'), c('register', 'Counter'), c('opened_at', 'Opened', 'datetime'), c('opening', 'Opening', 'money'), c('cash_received', 'Cash recd', 'money'), c('change', 'Change', 'money'), c('expenses', 'Expenses', 'money'), c('withdrawals', 'Withdrawn', 'money'), c('deposits', 'Deposited', 'money'), c('refunds', 'Refunds', 'money'), c('credit', 'Credit recd', 'money'), c('expected', 'Expected', 'money'), c('counted', 'Counted', 'money'), c('discrepancy', 'Difference', 'money'), c('status', 'Status')],
         rows,
         summary: [{ label: 'Total difference (closed sessions)', value: rows.reduce((a, x) => a + (x.discrepancy ?? 0), 0), type: 'money' }],
+      };
+    }
+    case 'creditors': {
+      const rows = listCreditors(db);
+      return {
+        ...base, subtitle: `As of ${new Date().toLocaleString('en-IN')}`,
+        columns: [c('name', 'Customer'), c('phone', 'Phone'), c('bills', 'Credit bills', 'number'), c('unpaid_bills', 'Unpaid bills', 'number'), c('credit_total', 'Given on credit', 'money'), c('paid_total', 'Paid', 'money'), c('pending', 'Pending', 'money'), c('oldest_unpaid', 'Oldest unpaid', 'datetime'), c('last_payment', 'Last payment', 'datetime')],
+        rows, summary: [{ label: 'Total pending', value: rows.reduce((a, x) => a + x.pending, 0), type: 'money' }, { label: 'Customers who owe', value: rows.filter((x) => x.pending > 0).length, type: 'number' }],
+      };
+    }
+    case 'credit-payments': {
+      const rows = db.all(
+        `SELECT cp.created_at, cr.name, cp.amount, cp.method_name, u.full_name received_by, cp.note, CASE WHEN cp.voided = 1 THEN 'Cancelled: ' || COALESCE(cp.void_reason,'') ELSE 'Received' END status, cp.voided
+           FROM credit_payments cp JOIN creditors cr ON cr.id = cp.creditor_id JOIN users u ON u.id = cp.user_id WHERE cp.biz_date BETWEEN ? AND ? ORDER BY cp.id`, r.from, r.to);
+      return {
+        ...base,
+        columns: [c('created_at', 'Date & time', 'datetime'), c('name', 'Customer'), c('amount', 'Amount', 'money'), c('method_name', 'Paid by'), c('received_by', 'Received by'), c('note', 'Note'), c('status', 'Status')],
+        rows, summary: [{ label: 'Total received', value: rows.filter((x) => !x.voided).reduce((a, x) => a + x.amount, 0), type: 'money' }],
       };
     }
     case 'inventory': {

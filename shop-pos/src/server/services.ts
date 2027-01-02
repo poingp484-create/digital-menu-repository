@@ -4,6 +4,8 @@ import { bizDate, nowIso, type Db, type Row, DEFAULT_BILLING, DEFAULT_SHOP, DEFA
 import { ApiError } from './http';
 import { audit, saleHashPayload, sha256 } from './security';
 import { BillingError, calcBill, financialYear, settlePayments, spreadBillDiscount, type LineInput, type PaymentInput, type PaymentKind } from '../shared/billing';
+import { checkCreditRefund, getCreditor, saleCredit } from './credit';
+import { CREDIT_METHOD } from '../shared/credit';
 import { hasPermission, isAdminRole } from '../shared/permissions';
 import type { AuthUser, Device } from './auth';
 import type { ReceiptData } from '../shared/receipt';
@@ -34,12 +36,13 @@ export interface CashBreakdown {
   withdrawals: number;
   deposits: number;
   cashRefunds: number;
+  creditCash: number; // cash received for earlier credit bills
   expectedCash: number;
 }
 
 /**
  * Expected closing cash = opening + cash received − change returned − cash expenses
- *                         − withdrawals + deposits − cash refunds.
+ *                         − withdrawals + deposits − cash refunds + cash received for credit bills.
  * Only physical cash is counted: UPI, card and other methods never enter this figure.
  */
 export function cashBreakdown(db: Db, sessionId: number): CashBreakdown {
@@ -54,7 +57,8 @@ export function cashBreakdown(db: Db, sessionId: number): CashBreakdown {
     `SELECT COALESCE(SUM(CASE WHEN type='withdrawal' THEN amount END),0) w, COALESCE(SUM(CASE WHEN type='deposit' THEN amount END),0) d
        FROM cash_movements WHERE cash_session_id = ?`, sessionId)!;
   const ref = db.get<{ v: number }>(`SELECT COALESCE(SUM(amount),0) v FROM refunds WHERE cash_session_id = ? AND status = 'approved' AND kind = 'cash'`, sessionId)!.v;
-  const expected = s.opening_cash + pay.rec - pay.chg - exp - mv.w + mv.d - ref;
+  const credit = db.get<{ v: number }>(`SELECT COALESCE(SUM(amount),0) v FROM credit_payments WHERE cash_session_id = ? AND kind = 'cash' AND voided = 0`, sessionId)!.v;
+  const expected = s.opening_cash + pay.rec - pay.chg - exp - mv.w + mv.d - ref + credit;
   return {
     openingCash: s.opening_cash,
     cashReceived: pay.rec,
@@ -64,6 +68,7 @@ export function cashBreakdown(db: Db, sessionId: number): CashBreakdown {
     withdrawals: mv.w,
     deposits: mv.d,
     cashRefunds: ref,
+    creditCash: credit,
     expectedCash: expected,
   };
 }
@@ -137,6 +142,7 @@ export interface SaleRequest {
   items?: SaleLineRequest[];
   billDiscount?: number; // amount off the whole bill (paise), both modes
   payments: { method: string; amount: number; tendered?: number; reference?: string }[];
+  creditorId?: number | null; // who owes the part paid by "Credit"
   customer?: { name?: string; phone?: string; gstin?: string };
   interstate?: boolean;
   note?: string;
@@ -283,7 +289,17 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
       throw e;
     }
 
-    const customer = req.customer ?? {};
+    // Sold on credit: that part is owed, not received.
+    const creditAmount = settled.payments.filter((p) => p.method === CREDIT_METHOD).reduce((t, p) => t + p.amount, 0);
+    let creditor: Row | null = null;
+    if (creditAmount > 0) {
+      if (!hasPermission(a.user.role, a.user.permissions, 'pos.credit')) throw new ApiError(403, 'You are not allowed to sell on credit. Ask the owner.');
+      if (!req.creditorId) throw new ApiError(400, 'Choose the customer who is buying on credit');
+      creditor = getCreditor(db, Number(req.creditorId));
+    }
+
+    const customer = { ...(req.customer ?? {}) };
+    if (creditor && !String(customer.name ?? '').trim()) Object.assign(customer, { name: creditor.name, phone: customer.phone || creditor.phone });
     const custGstin = String(customer.gstin ?? '').trim().toUpperCase();
     if (custGstin && !validGstin(custGstin)) throw new ApiError(400, 'Customer GSTIN is not valid');
 
@@ -301,17 +317,17 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
       interstate: interstate ? 1 : 0,
       subtotal: bill.subtotal, discount_total: bill.discountTotal, taxable_total: bill.taxableTotal,
       cgst: bill.cgst, sgst: bill.sgst, igst: bill.igst, round_off: bill.roundOff, total: bill.total,
-      amount_received: settled.received, change_returned: settled.change,
+      amount_received: settled.received - creditAmount, change_returned: settled.change,
       note: String(req.note ?? '').slice(0, 300), created_at: now.toISOString(), biz_date: bizDate(now),
     };
     const hash = sha256(prevHash + '|' + saleHashPayload(row));
     const ins = db.run(
       `INSERT INTO sales(bill_no, idempotency_key, mode, invoice_type, user_id, register_id, device_id, cash_session_id, customer_name, customer_phone, customer_gstin,
-         interstate, subtotal, discount_total, taxable_total, cgst, sgst, igst, round_off, total, amount_received, change_returned, note, created_at, biz_date, prev_hash, hash)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         interstate, subtotal, discount_total, taxable_total, cgst, sgst, igst, round_off, total, amount_received, change_returned, note, created_at, biz_date, prev_hash, hash, creditor_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       row.bill_no, row.idempotency_key, row.mode, row.invoice_type, row.user_id, row.register_id, row.device_id, row.cash_session_id,
       row.customer_name, row.customer_phone, row.customer_gstin, row.interstate, row.subtotal, row.discount_total, row.taxable_total,
-      row.cgst, row.sgst, row.igst, row.round_off, row.total, row.amount_received, row.change_returned, row.note, row.created_at, row.biz_date, prevHash, hash,
+      row.cgst, row.sgst, row.igst, row.round_off, row.total, row.amount_received, row.change_returned, row.note, row.created_at, row.biz_date, prevHash, hash, creditor?.id ?? null,
     );
     const saleId = ins.lastInsertRowid;
     lines.forEach((l, i) => {
@@ -328,7 +344,7 @@ export function createSale(db: Db, a: Actor, req: SaleRequest): { sale: Row; dup
       db.run('INSERT INTO sale_payments(sale_id, method_code, method_name, kind, amount, tendered, change, reference) VALUES (?,?,?,?,?,?,?,?)',
         saleId, p.method, methods.get(p.method)!.name, p.kind, p.amount, p.tendered, p.change, p.reference);
     }
-    audit(db, { ...auditBase(a), action: 'sale.create', entity: 'sale', entityId: billNo, details: { total: bill.total, received: settled.received, change: settled.change, mode: req.mode, methods: settled.payments.map((p) => p.method) } });
+    audit(db, { ...auditBase(a), action: 'sale.create', entity: 'sale', entityId: billNo, details: { total: bill.total, received: row.amount_received, change: settled.change, ...(creditor ? { credit: creditAmount, creditor: creditor.name } : {}), mode: req.mode, methods: settled.payments.map((p) => p.method) } });
     return { sale: db.get('SELECT * FROM sales WHERE id = ?', saleId)!, duplicate: false };
   });
 }
@@ -388,6 +404,7 @@ export function saleDetail(db: Db, saleId: number): Row {
     `SELECT f.*, ru.full_name AS requested_by_name, du.full_name AS decided_by_name FROM refunds f
        JOIN users ru ON ru.id = f.requested_by LEFT JOIN users du ON du.id = f.decided_by WHERE f.sale_id = ? ORDER BY f.id`, saleId);
   s.refunded = s.refunds.filter((f: Row) => f.status === 'approved').reduce((a: number, f: Row) => a + f.amount, 0);
+  s.credit = s.creditor_id ? { ...saleCredit(db, saleId), creditor_name: getCreditor(db, s.creditor_id).name } : null;
   s.prints = db.all('SELECT kind, status, printer, created_at FROM receipt_prints WHERE sale_id = ? ORDER BY id', saleId);
   return s;
 }
@@ -415,9 +432,10 @@ export function receiptData(db: Db, saleId: number, duplicate: boolean): Receipt
     igst: s.igst,
     roundOff: s.round_off,
     total: s.total,
-    payments: s.payments.map((p: Row) => ({ name: p.method_name, amount: p.amount, tendered: p.tendered, change: p.change })),
+    payments: s.payments.filter((p: Row) => p.method_code !== CREDIT_METHOD).map((p: Row) => ({ name: p.method_name, amount: p.amount, tendered: p.tendered, change: p.change })),
     amountReceived: s.amount_received,
     change: s.change_returned,
+    ...(s.credit ? { credit: { amount: s.credit.credit, paidLater: s.credit.paid, due: s.credit.pending } } : {}),
     duplicate,
     refunded: s.refunded,
   };
@@ -460,6 +478,7 @@ export function requestRefund(db: Db, a: Actor, r: RefundRequest): Row {
     if (amount > remaining) throw new ApiError(400, `Refund cannot exceed the remaining refundable amount`);
     const m = db.get('SELECT * FROM payment_methods WHERE code = ?', String(r.method));
     if (!m) throw new ApiError(400, 'Choose how the money is returned');
+    checkCreditRefund(db, sale.id, m.code, amount);
     const items = Array.isArray(r.items) ? r.items.map((i) => ({ saleItemId: Number(i.saleItemId), qtyMilli: Number(i.qtyMilli) })) : [];
     for (const i of items) {
       const si = db.get('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?', i.saleItemId, sale.id);
@@ -487,6 +506,7 @@ export function decideRefund(db: Db, a: Actor, refundId: number, approve: boolea
       audit(db, { ...auditBase(a), action: `${f.type}.reject`, entity: 'sale', entityId: sale.bill_no, details: { refundId, amount: f.amount, note } });
       return db.get('SELECT * FROM refunds WHERE id = ?', refundId)!;
     }
+    checkCreditRefund(db, f.sale_id, f.method_code, f.amount, refundId);
     let sessionId: number | null = null;
     if (f.kind === 'cash') {
       const regId = f.register_id ?? sale.register_id;

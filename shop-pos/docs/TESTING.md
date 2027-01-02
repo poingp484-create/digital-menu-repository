@@ -14,7 +14,7 @@ npm run test:electron  # real desktop apps (on Linux: xvfb-run -a npm run test:e
 ```
 The GitHub Actions workflow **ShopPOS Windows build** runs all of these on Windows (windows‑latest) and then builds the installers.
 
-## 1. Unit and API tests — 169 tests (`tests/unit`, `tests/api`)
+## 1. Unit and API tests — 244 tests (`tests/unit`, `tests/api`)
 Each API test starts a real server on a free port with an empty database in a temporary folder and talks to it over HTTP.
 
 | Area | What is proved |
@@ -39,9 +39,12 @@ Each API test starts a real server on a free port with an empty database in a te
 | Deleting products | Cashier refused; deleted product leaves Inventory, POS search, barcode scan, new bills, purchases, edits and the stock report; the old bill, stock history and integrity check are unchanged; stock‑movement report still names it; SKU and barcode reusable; restore refused with a clear message while they are reused, then brings it back with SKU, barcode and stock; audit log. **Upgrade:** a database from the previous version gets the new columns on start, after an automatic pre‑migration backup, with all data kept. |
 | Bluetooth / COM printer connection | With a simulated printer that, like a real Bluetooth printer, accepts only one connection: a test print in the Owner Dashboard window followed by a bill in the separate Billing window prints both (this failed before the fix with "Failed to open serial port", the error seen in the shop); back‑to‑back bills reuse the connection; the printer **stays connected** (10 minutes later still connected, one connection — this fails on the previous version, which let go after a few seconds); the windows hand it over on request in well under a second; Billing connects on start and reconnects by itself after the printer drops the link; after handing it to the Dashboard, Billing does not grab it back by itself but gets it for the next bill; a printer that refuses the first tries still prints; a printer held by a phone gives a clear message and prints on Retry once free. **Reconnecting without a click** (computer with several COM ports; a page may only ask for a port during a click): after a restart and after the printer was released or fell asleep, the next bill reconnects by itself through the desktop app, by the saved port name only; a missing printer gives a clear message and nothing goes to another port. These tests fail on the previous code with "Must be handling a user gesture" (why Connect had to be pressed again and again). |
 | UPI QR | Standard `upi://pay` link with the exact amount; invalid UPI IDs refused. The QR **image sent to the printer** (ESC/POS raster, 58 mm and 80 mm) is rebuilt from the bytes and **decoded with a QR reader (jsQR)** back to the exact link, with squares of at least 1 mm (8 dots). The QR image is never wider than a 58 mm printer can print (384 dots) and the printer centres it: a bill made with the printer **set to 80 mm but loaded with 58 mm paper** still prints the whole QR, which decodes (this failed before: the right side was cut off). The link is kept short (no repeated shop name, `@` not escaped, name at most 30 characters) so the code has fewer, bigger squares. Bill before payment: says PAYMENT DUE, no bill number, no "paid" lines, fits the paper. Server: QR bill refused until the UPI ID is set; only the owner can set it (administrator and cashier refused); QR bill saves **no** sale and is audit‑logged; its total equals the sale recorded afterwards; same discount rules as a sale; can be switched off. |
+| Customer credit | Credit bill needs a customer and the permission; nothing received and drawer unchanged; part cash + part credit; oldest bill settled first or one chosen; cash payments raise expected cash, UPI does not; same request twice recorded once; over‑payment refused; cancelling a payment; refunds lower the debt or return only what was paid; reports keep credit apart from collected money. |
+| Assistant | Adding products from many wordings, asking for missing details, Undo; every other change waits for confirmation; name clashes, ambiguous names, spelling mistakes; SKU check, correction and swap (all or nothing); credit payments; odd input changes nothing; cashiers refused. |
+| Upgrade | A version 2 database and one that had the withdrawn version 3 both upgrade to version 4, then bill, give credit and take a payment. |
 
 Results:
-- Linux (Node 22): **169 passed, 0 failed** (after multi‑sheet product lists).
+- Linux (Node 22): **244 passed, 0 failed** (after customer credit and the assistant).
 - Earlier, before UPI QR, Linux **97 passed**.
 - **Windows** (GitHub Actions `windows-latest`, run 49523593038): **97 passed, 0 failed**. (The very first Windows run
   failed 12 export tests only because they used the Linux `unzip` tool; they now verify Excel files with a built‑in checker.)
@@ -56,8 +59,10 @@ Settings → UPI QR → billing screen shows a UPI QR for ₹420, **read back fr
 completes → quick bill ₹1,000 with 10% discount → pays ₹900, change ₹100 → dashboard shows ₹100 discount →
 Inventory → import 2 products by pasting rows → they appear with their stock → delete a product (warning shows its stock) → find it under Show deleted → restore →
 import a product list with no prices → "No price yet (2)" and "Not set" shown → **Fill in prices & stock**: Enter saves a
-row and moves to the next product, Save all saves the rest → Inventory shows the prices and stock → no browser console errors.
-Result: all 28 checks passed on Linux. Screenshots are saved to `test-results/e2e/`.
+row and moves to the next product, Save all saves the rest → Inventory shows the prices and stock → credit bill for a new customer,
+split cash + credit, payment of ₹600, Creditors page and one bill opened → assistant adds a product, changes a price after
+"yes", lists SKU codes, says who owes → top bar fits at 1024/1280/1366 px → no browser console errors.
+Result: all 38 checks passed on Linux. Screenshots are saved to `test-results/e2e/`.
 
 ## 3. Desktop app smoke test — `tests/e2e/electron-smoke.mjs` (Electron)
 Starts the real **ShopPOS Server** and **ShopPOS Terminal** apps:

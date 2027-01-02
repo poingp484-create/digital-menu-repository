@@ -107,8 +107,8 @@ export function Itemized({ lastSale }: { lastSale: any }) {
     billDiscount: bill.billDiscount || undefined,
   });
 
-  const finish = async (payments: PaymentLine[]) => {
-    const sale = await submit({ ...billBody(), payments }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, total, boot.upi.printReceiptAfterQrBill) });
+  const finish = async (payments: PaymentLine[], creditorId?: number) => {
+    const sale = await submit({ ...billBody(), payments, creditorId }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, total, boot.upi.printReceiptAfterQrBill) });
     if (sale) {
       setLines([]);
       disc.reset();
@@ -124,7 +124,7 @@ export function Itemized({ lastSale }: { lastSale: any }) {
     if (bill.error) { toast(bill.error, 'error'); return; }
     const r = singlePayment(total, pay);
     if (r.error) { toast(r.error, 'error'); return; }
-    void finish(r.payments!);
+    void finish(r.payments!, pay.credit ? pay.creditor?.id : undefined);
   };
 
   const setLine = (k: string, patch: Partial<CartLine>) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)));

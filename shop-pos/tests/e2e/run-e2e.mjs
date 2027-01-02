@@ -49,6 +49,7 @@ try {
   await waitHealth();
   browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 } });
+  ctx.setDefaultTimeout(15000);
   const errors = [];
   ctx.on('weberror', (e) => errors.push(String(e.error())));
 
@@ -256,6 +257,106 @@ try {
   await admin.getByText('No price yet').waitFor({ state: 'detached', timeout: 10000 });
   const ft = await admin.locator('.page table').first().innerText();
   check('Prices and stock saved: Paper plate ₹45 / ₹60 / 40 pcs, bagasse ₹2.50 / 500 pcs', /Paper plate 10 inch[\s\S]*₹45\.00[\s\S]*₹60\.00[\s\S]*40 pcs/.test(ft) && /7" plain bagasse[\s\S]*₹2\.50[\s\S]*500 pcs/.test(ft) && !ft.includes('Not set'), ft.replace(/\s+/g, ' ').slice(0, 300));
+
+  // ---- 14. Sell on credit to a new, named customer from the billing screen
+  const money = async (loc) => (await loc.innerText()).trim();
+  await pos.getByLabel('Bill amount').fill('800');
+  await pos.getByRole('button', { name: /^Credit\s*Alt/ }).click();
+  await pos.getByRole('button', { name: '+ New customer' }).click();
+  await pos.getByRole('dialog').getByLabel('Customer name').fill('Ramesh Kumar');
+  await pos.getByRole('dialog').getByLabel('Phone (optional)').fill('9876543210');
+  await pos.getByRole('dialog').getByRole('button', { name: 'Add customer' }).click();
+  await pos.getByTestId('creditor-picked').waitFor();
+  await pos.screenshot({ path: path.join(shotDir, '11-pos-credit.png') });
+  await pos.getByRole('button', { name: /Complete sale/ }).click();
+  await pos.getByTestId('last-bill').getByText('Ramesh Kumar: ₹800.00 on credit').waitFor({ timeout: 10000 });
+  check('Credit bill of ₹800 saved for a customer named at the counter', true);
+
+  // ---- 15. ₹500 bill: ₹200 cash now, ₹300 on credit
+  await pos.getByLabel('Bill amount').fill('500');
+  await pos.getByRole('button', { name: 'Split…' }).click();
+  const sdlg = pos.getByRole('dialog');
+  await sdlg.getByRole('combobox').first().selectOption('on_credit');
+  await sdlg.getByRole('textbox').nth(0).fill('300');
+  await sdlg.getByRole('textbox').nth(1).fill('200');
+  const blocked = await sdlg.getByRole('button', { name: 'Complete sale' }).isDisabled();
+  await sdlg.getByRole('button', { name: /Ramesh Kumar/ }).click();
+  await pos.screenshot({ path: path.join(shotDir, '12-pos-split-credit.png') });
+  await sdlg.getByRole('button', { name: 'Complete sale' }).click();
+  await pos.getByTestId('last-bill').getByText('₹300.00 on credit').waitFor({ timeout: 10000 });
+  check('Split bill: part cash, rest on credit, only after choosing the customer', blocked);
+
+  // ---- 16. Customer pays ₹600 at the counter; the oldest bill is settled first
+  await pos.locator('.pos-top').getByRole('button', { name: 'Credit' }).click();
+  await pos.getByRole('dialog').getByRole('button', { name: /Ramesh Kumar/ }).click();
+  await pos.getByTestId('creditor-pending').waitFor();
+  const owed = await money(pos.getByTestId('creditor-pending'));
+  await pos.screenshot({ path: path.join(shotDir, '13-pos-credit-bills.png') });
+  await pos.getByRole('button', { name: 'Receive payment' }).click();
+  await pos.getByLabel('Amount received').fill('600');
+  await pos.getByRole('button', { name: 'Record payment' }).click();
+  await pos.getByText('still owes ₹500.00').waitFor({ timeout: 10000 });
+  check('Payment of ₹600 taken at the counter: pending goes from ₹1,100 to ₹500', owed === '₹1,100.00', owed);
+  await pos.getByRole('button', { name: 'Close', exact: true }).first().click();
+
+  // ---- 17. Owner: creditor list, the customer's bills, one bill opened
+  await admin.getByRole('button', { name: 'Creditors', exact: true }).click();
+  await admin.getByRole('cell', { name: 'Ramesh Kumar' }).waitFor();
+  const ctotal = await money(admin.getByTestId('credit-total'));
+  await admin.screenshot({ path: path.join(shotDir, '14-creditors.png') });
+  await admin.getByRole('cell', { name: 'Ramesh Kumar' }).click();
+  await admin.getByText('Credit bills').waitFor();
+  const cbills = (await admin.locator('.page table').first().innerText()).replace(/\s+/g, ' ');
+  await admin.screenshot({ path: path.join(shotDir, '15-creditor-bills.png') });
+  check('Creditors page: total pending ₹500, both bills with their own pending amount', ctotal === '₹500.00' && /₹300\.00.*₹300\.00/.test(cbills) && /₹800\.00.*₹600\.00 ₹200\.00/.test(cbills), cbills);
+  await admin.locator('.page table').first().locator('tbody tr').first().click();
+  await admin.getByRole('dialog').getByText('Still pending').waitFor({ timeout: 10000 });
+  check('A creditor\'s bill opens with its items, payments and pending amount', true);
+  await admin.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).first().click();
+
+  // ---- 18. Assistant: add a product by typing, undo, change a price, check SKU codes
+  await admin.getByRole('button', { name: 'Inventory', exact: true }).click();
+  await admin.getByRole('button', { name: 'Ask Jarvis' }).click();
+  const replies = admin.getByTestId('assistant-reply');
+  const say = async (t) => {
+    const n = await replies.count();
+    await admin.getByLabel('Message to the assistant').fill(t);
+    await admin.getByLabel('Message to the assistant').press('Enter');
+    await admin.waitForFunction((k) => document.querySelectorAll('[data-testid=assistant-reply]').length > k && !document.querySelector('.asst-f button').textContent.includes('…'), n, { timeout: 10000 });
+    return replies.last().innerText();
+  };
+  const added = await say('add a new product Blue Pen price 10 cost 6 stock 100');
+  await admin.locator('.page table').getByText('Blue Pen').waitFor({ timeout: 10000 });
+  await admin.screenshot({ path: path.join(shotDir, '16-assistant-add.png') });
+  check('Assistant adds a product by itself and the Inventory page shows it at once', added.includes('Added Blue Pen'), added.replace(/\s+/g, ' '));
+  await say('change price of blue pen to 12');
+  const beforeYes = await admin.locator('.page table').innerText();
+  const done = await say('yes');
+  check('Assistant changes a price only after "yes"', !beforeYes.includes('₹12.00') && done.includes('now ₹12.00'), done.replace(/\s+/g, ' '));
+  const sku = await say('go through the SKU codes and list all of them chronologically');
+  await admin.screenshot({ path: path.join(shotDir, '17-assistant-sku.png') });
+  check('Assistant lists the SKU codes in order with the problems it found', /SKU\s+Product\s+Check/i.test(sku) && sku.includes('Next free code'), sku.replace(/\s+/g, ' ').slice(0, 200));
+  const who = await say('who owes me money?');
+  check('Assistant knows who owes money', who.includes('₹500.00') && who.includes('Ramesh Kumar'));
+  await admin.screenshot({ path: path.join(shotDir, '18-assistant-credit.png') });
+  await admin.getByRole('button', { name: 'Close assistant' }).click();
+
+  // ---- 19. Top bar of the billing screen stays usable on small monitors
+  const squeezed = [];
+  for (const width of [1024, 1280, 1366]) {
+    await pos.setViewportSize({ width, height: 760 });
+    const bad = await pos.evaluate(() => {
+      const bar = document.querySelector('.pos-top');
+      // The longest case: a Bluetooth printer with a long name.
+      const pill = bar.querySelector('button.pill');
+      pill.lastChild.textContent = ' BlueTooth Printer MPT-II 58 (58 mm): Connected';
+      const items = [...bar.children].filter((e) => !e.classList.contains('spacer')).map((e) => ({ t: e.textContent, r: e.getBoundingClientRect(), e }));
+      return items.filter((x, i) => x.r.right > innerWidth || x.r.height > 40 || (i && x.r.left < items[i - 1].r.right) || (x.e.matches('.tbtn, .meta') && x.e.scrollWidth > x.e.clientWidth + 1)).map((x) => x.t);
+    });
+    if (bad.length || (await pos.evaluate(() => document.querySelector('.pos-top').scrollWidth > innerWidth))) squeezed.push(`${width}: ${bad.join(', ')}`);
+    await pos.screenshot({ path: path.join(shotDir, `19-pos-${width}.png`) });
+  }
+  check('Top bar fits at 1024, 1280 and 1366 pixels', squeezed.length === 0, squeezed.join(' | '));
 
   check('No page errors in the browser console', errors.length === 0, errors.slice(0, 3).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;

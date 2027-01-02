@@ -152,7 +152,7 @@ function PaymentsTab() {
         ))}</tbody>
       </table>
       <div className="panel-b row" style={{ borderTop: '1px solid var(--line)' }}>
-        <input className="input" placeholder="New method, e.g. Credit / Paytm wallet / Cheque" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" placeholder="New method, e.g. Paytm wallet / Cheque" value={name} onChange={(e) => setName(e.target.value)} />
         <select className="select" style={{ width: 160 }} value={kind} onChange={(e) => setKind(e.target.value)}><option value="other">Other</option><option value="upi">UPI</option><option value="card">Card</option></select>
         <button className="btn primary" disabled={!name.trim()} onClick={async () => { try { await adminApi.post('/api/admin/payment-methods', { name, kind }); setName(''); list.reload(); } catch (e) { toast(errMsg(e), 'error'); } }}>Add</button>
       </div>

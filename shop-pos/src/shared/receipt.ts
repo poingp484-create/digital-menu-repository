@@ -46,6 +46,8 @@ export interface ReceiptData {
   payments: ReceiptPayment[];
   amountReceived: number;
   change: number;
+  /** Part of the bill the customer pays later. */
+  credit?: { amount: number; paidLater: number; due: number };
   duplicate?: boolean;
   refunded?: number;
   /** A bill printed before payment, with a UPI QR code for the amount due. Not yet a recorded sale. */
@@ -177,7 +179,12 @@ export function buildReceiptLines(r: ReceiptData, width: PaperWidth): ReceiptLin
     for (const p of r.payments) add(lr(`Paid by ${p.name}`, formatAmount(p.amount), cols));
     add(lr('Amount received', formatAmount(r.amountReceived), cols));
     add(lr('Change returned', formatAmount(r.change), cols), { bold: true });
+    if (r.credit) {
+      add(lr('Sold on credit', formatAmount(r.credit.amount), cols));
+      if (r.credit.paidLater > 0) add(lr('Paid later', '-' + formatAmount(r.credit.paidLater), cols));
+    }
     if (r.refunded && r.refunded > 0) add(lr('Refunded', '-' + formatAmount(r.refunded), cols), { bold: true });
+    if (r.credit) add(lr('BALANCE DUE', 'Rs.' + formatAmount(r.credit.due), cols), { bold: true });
   }
   add(rule);
   for (const part of (r.shop.footer || '').split(/\n/)) for (const l of wrap(t(part), cols)) if (l) add(l, { align: 'center' });

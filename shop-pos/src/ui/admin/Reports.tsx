@@ -14,6 +14,8 @@ const LIST: [string, string, string][] = [
   ['inventory', 'Inventory', 'Current stock, value and low-stock items'],
   ['stock-movements', 'Stock movements', 'Purchases, sales, returns and adjustments'],
   ['refunds', 'Refunds & cancellations', 'Requests, approvals and rejections'],
+  ['creditors', 'Credit customers', 'Who owes how much, as of now'],
+  ['credit-payments', 'Credit payments received', 'Money collected for earlier credit bills'],
   ['gst', 'GST summary', 'Taxable value and CGST/SGST/IGST by HSN and rate'],
   ['attendance', 'Attendance', 'Shift start and end times'],
   ['audit', 'Audit log', 'Every recorded action'],

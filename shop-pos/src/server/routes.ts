@@ -11,6 +11,9 @@ import {
   addCashMovement, cashBreakdown, closeCashSession, createSale, decideRefund, moveStock, openCashSession, openSessionFor,
   receiptData, refundableAmount, requestRefund, saleDetail, upiBill, validGstin, type Actor,
 } from './services';
+import { createCreditor, creditorDetail, deleteCreditor, listCreditors, receiveCreditPayment, updateCreditor, voidCreditPayment } from './credit';
+import { ask } from './assistant';
+import { CREDIT_METHOD } from '../shared/credit';
 import { buildReport, dashboard, parseRange, REPORT_TYPES } from './reports';
 import { toCsv, toPdf, toPrintableHtml, toXlsx } from './exporters';
 import type { BackupManager } from './backup';
@@ -317,7 +320,8 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       register: reg ? { id: reg.id, name: reg.name } : null,
       shop: { name: shop.name, address: shop.address, phone: shop.phone, gstin: shop.gstRegistered ? shop.gstin : '', gstRegistered: shop.gstRegistered },
       billing: { roundToRupee: billing.roundToRupee, quickTaxRateBp: shop.gstRegistered ? billing.quickTaxRateBp : 0, maxCashierDiscountPct: billing.maxCashierDiscountPct },
-      paymentMethods: d.all('SELECT code, name, kind FROM payment_methods WHERE active = 1 ORDER BY sort, id'),
+      paymentMethods: d.all('SELECT code, name, kind FROM payment_methods WHERE active = 1 ORDER BY sort, id')
+        .filter((m) => m.code !== CREDIT_METHOD || hasPermission(u.role, u.permissions, 'pos.credit')),
       upi: (() => {
         const v = d.getSetting<UpiSettings>('upi', DEFAULT_UPI);
         const on = validUpiId(v.upiId);
@@ -393,7 +397,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
   router.get('/api/pos/sales/:id', device, pos, (req) => {
     const d = db();
     const s = saleDetail(d, int(req.params.id, 'id'));
-    canSeeSale(req, s);
+    if (!(s.creditor_id && hasPermission(getUser(req).role, getUser(req).permissions, 'pos.credit'))) canSeeSale(req, s);
     return { ...s, refundable: refundableAmount(d, s.id) };
   });
 
@@ -604,6 +608,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
       movements: d.all('SELECT m.*, u.full_name user_name FROM cash_movements m JOIN users u ON u.id = m.user_id WHERE cash_session_id = ? ORDER BY m.id', id),
       expenses: d.all('SELECT e.*, c.name category, u.full_name recorded_by_name FROM expenses e JOIN expense_categories c ON c.id = e.category_id JOIN users u ON u.id = e.recorded_by WHERE cash_session_id = ? ORDER BY e.id', id),
       refunds: d.all(`SELECT f.*, s.bill_no FROM refunds f JOIN sales s ON s.id = f.sale_id WHERE f.cash_session_id = ? ORDER BY f.id`, id),
+      creditPayments: d.all(`SELECT cp.created_at, cp.amount, cp.voided, c.name FROM credit_payments cp JOIN creditors c ON c.id = cp.creditor_id WHERE cp.cash_session_id = ? AND cp.voided = 0 ORDER BY cp.id`, id),
       sales: d.get<Row>(`SELECT COUNT(*) n, COALESCE(SUM(total),0) v FROM sales WHERE cash_session_id = ?`, id),
     };
   });
@@ -653,7 +658,7 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const a = actor(req);
     const amount = money(b.amount, 'Amount');
     const method = d.get('SELECT * FROM payment_methods WHERE code = ?', String(b.method ?? 'cash'));
-    if (!method) throw new ApiError(400, 'Choose a payment method');
+    if (!method || method.code === CREDIT_METHOD) throw new ApiError(400, 'Choose a payment method');
     const cat = d.get('SELECT * FROM expense_categories WHERE id = ?', int(b.categoryId, 'Category'));
     if (!cat) throw new ApiError(400, 'Choose a category');
     const date = b.date ? dateStr(b.date, 'Date') : bizDate();
@@ -712,6 +717,49 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     const type = ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
     return raw(type, fs.readFileSync(file));
   });
+
+  // ================================================================== credit customers
+
+  const creditorFields = (b: any) => [str(b?.name, 'Name', { max: 80 }), str(b?.phone, 'Phone', { optional: true, max: 30 }), str(b?.note, 'Note', { optional: true, max: 300 })] as const;
+  const creditPayment = (req: Req, registerId: number | null) => receiveCreditPayment(db(), actor(req), int(req.params.id, 'id'), {
+    idempotencyKey: String(req.body?.idempotencyKey ?? ''), amount: money(req.body?.amount, 'Amount'), method: String(req.body?.method ?? ''),
+    saleId: optId(req.body?.saleId, 'Bill'), registerId, note: str(req.body?.note, 'Note', { optional: true, max: 300 }),
+  });
+
+  // Billing screen: names and what each customer owes, for staff with the credit permission. Never the shop's total.
+  const credit = requirePerm('pos.credit');
+  router.get('/api/pos/creditors', device, pos, credit, (req) => listCreditors(db(), (req.query.get('q') ?? '').trim().slice(0, 60)).slice(0, 200)
+    .map((c) => ({ id: c.id, name: c.name, phone: c.phone, pending: c.pending, unpaid_bills: c.unpaid_bills })));
+  router.get('/api/pos/creditors/:id', device, pos, credit, (req) => {
+    const c = creditorDetail(db(), int(req.params.id, 'id'));
+    return { id: c.id, name: c.name, phone: c.phone, pending: c.pending, bills: c.bills };
+  });
+  router.post('/api/pos/creditors', device, pos, credit, (req) => {
+    const c = createCreditor(db(), actor(req), ...creditorFields(req.body));
+    return { id: c.id, name: c.name, phone: c.phone, pending: 0, unpaid_bills: 0 };
+  });
+  router.post('/api/pos/creditors/:id/payments', device, pos, credit, (req) => {
+    const reg = getDevice(req).registerId;
+    if (!reg) throw new ApiError(400, 'This device is not assigned to a counter');
+    const p = creditPayment(req, reg);
+    return { ok: true, id: p.id, pending: creditorDetail(db(), p.creditor_id).pending };
+  });
+
+  router.get('/api/admin/creditors', device, admin, (req) => listCreditors(db(), (req.query.get('q') ?? '').trim()));
+  router.get('/api/admin/creditors/:id', device, admin, (req) => creditorDetail(db(), int(req.params.id, 'id')));
+  router.post('/api/admin/creditors', device, admin, (req) => createCreditor(db(), actor(req), ...creditorFields(req.body)));
+  router.put('/api/admin/creditors/:id', device, admin, (req) => updateCreditor(db(), actor(req), int(req.params.id, 'id'), ...creditorFields(req.body)));
+  router.post('/api/admin/creditors/:id/delete', device, admin, (req) => { deleteCreditor(db(), actor(req), int(req.params.id, 'id')); return { ok: true }; });
+  router.post('/api/admin/creditors/:id/payments', device, admin, (req) => creditPayment(req, optId(req.body?.registerId, 'Counter')));
+  router.post('/api/admin/credit-payments/:id/void', device, admin, (req) => {
+    voidCreditPayment(db(), actor(req), int(req.params.id, 'id'), str(req.body?.reason, 'Reason', { min: 3, max: 300 }));
+    return { ok: true };
+  });
+
+  // ================================================================== assistant (owner dashboard only)
+
+  /** Understands a typed request. It only reads and plans: changes are made by the dashboard through the normal, checked and audited requests. */
+  router.post('/api/admin/assistant', device, admin, (req) => ask(db(), str(req.body?.text, 'Message', { max: 500 }), req.body?.context ?? null));
 
   // ================================================================== ADMIN: inventory
 
@@ -828,6 +876,30 @@ export function registerRoutes(router: Router, ctx: ServerContext): void {
     };
     if (req.query.get('format') === 'csv') return raw('text/csv; charset=utf-8', toCsv(report as any), 'shoppos-stock-template.csv');
     return raw('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', toXlsx(report as any), 'shoppos-stock-template.xlsx');
+  });
+
+  /** Changes several SKU codes at once (all or none), so two products can also swap codes. */
+  router.post('/api/admin/products/skus', device, admin, (req) => {
+    const d = db();
+    const list = Array.isArray(req.body?.changes) ? req.body.changes : [];
+    if (!list.length || list.length > 2000) throw new ApiError(400, 'No SKU codes to change');
+    const changes: { id: number; sku: string }[] = list.map((c: any) => ({ id: int(c?.id, 'Product'), sku: str(c?.sku, 'SKU', { max: 40 }) }));
+    return d.tx(() => {
+      const old = changes.map((c) => {
+        const p = d.get('SELECT id, sku, name FROM products WHERE id = ? AND deleted_at IS NULL', c.id);
+        if (!p) throw new ApiError(404, 'Product not found');
+        return p;
+      });
+      // Free the old codes first, then give out the new ones.
+      for (const c of changes) d.run('UPDATE products SET sku = ? WHERE id = ?', `~moving~${c.id}`, c.id);
+      changes.forEach((c, i) => {
+        const used = d.get('SELECT name FROM products WHERE sku = ? COLLATE NOCASE', c.sku);
+        if (used) throw new ApiError(409, `SKU ${c.sku} is already used by "${used.name}"`);
+        d.run('UPDATE products SET sku = ?, updated_at = ? WHERE id = ?', c.sku, nowIso(), c.id);
+        audit(d, { userId: getUser(req).id, ip: req.ip, action: 'product.sku_change', entity: 'product', entityId: c.sku, details: { name: old[i].name, from: old[i].sku, to: c.sku } });
+      });
+      return { ok: true, changed: changes.length };
+    });
   });
 
   router.post('/api/admin/products/:id/adjust', device, admin, (req) => {

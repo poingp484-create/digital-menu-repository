@@ -24,8 +24,8 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
   useEffect(() => { loadRecent(); }, [lastSale]);
   useEffect(() => { amountRef.current?.focus(); }, []);
 
-  const finish = async (payments: PaymentLine[]) => {
-    const sale = await submit({ mode: 'quick', amount, billDiscount: discount || undefined, payments }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, toPay, boot.upi.printReceiptAfterQrBill) });
+  const finish = async (payments: PaymentLine[], creditorId?: number) => {
+    const sale = await submit({ mode: 'quick', amount, billDiscount: discount || undefined, payments, creditorId }, { skipAutoPrint: payments.length === 1 && skipReceiptAfterQrBill(pay, toPay, boot.upi.printReceiptAfterQrBill) });
     if (sale) {
       setAmount(null);
       disc.reset();
@@ -39,7 +39,7 @@ export function QuickBill({ lastSale, onOpenBill }: { lastSale: any; onOpenBill:
     if (amount && discount >= amount) { toast('The discount must be less than the bill', 'error'); return; }
     const r = singlePayment(toPay, pay);
     if (r.error) { toast(r.error, 'error'); return; }
-    void finish(r.payments!);
+    void finish(r.payments!, pay.credit ? pay.creditor?.id : undefined);
   };
 
   useEffect(() => {
@@ -95,6 +95,7 @@ export function LastBill({ sale }: { sale: any }) {
     <div className="last-bill" data-testid="last-bill">
       <span className="small" style={{ color: '#9fb0c9' }}>Last bill · {sale.bill_no}</span>
       <span className="small" style={{ color: '#c7d2e3' }}>Total {formatINR(sale.total)} · received {formatINR(sale.amount_received)}</span>
+      {sale.credit && <span className="small" style={{ color: '#ffd479' }}>{sale.credit.creditor_name}: {formatINR(sale.credit.credit)} on credit</span>}
       <span className="small" style={{ color: '#9fb0c9', marginTop: 4 }}>Change returned</span>
       <span className="big">{formatINR(sale.change_returned ?? 0)}</span>
       <div className="row" style={{ marginTop: 6 }}>

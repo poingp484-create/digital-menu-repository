@@ -6,6 +6,7 @@ import { connectPrinter, defaultPrinter, keepPrinterConnected, printerStatus } f
 import { hasPermission, isAdminRole, type Permission, type Role } from '../../shared/permissions';
 import { QuickBill } from './QuickBill';
 import { Itemized } from './Itemized';
+import { CreditDialog } from './credit';
 import { CloseDrawer, DrawerOpenPanel, MyBills, Payout, RefundDialog } from './dialogs';
 import { fmtTime } from '../lib/api';
 
@@ -159,7 +160,7 @@ function Login({ message, onLoggedIn }: { message: string; onLoggedIn: () => voi
 
 function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promise<void>; onLocked: (msg: string) => void }) {
   const [mode, setMode] = useState<'quick' | 'itemized'>('quick');
-  const [dialog, setDialog] = useState<null | 'bills' | 'refund' | 'close' | 'payout' | 'printer' | 'endshift'>(null);
+  const [dialog, setDialog] = useState<null | 'bills' | 'refund' | 'close' | 'payout' | 'credit' | 'printer' | 'endshift'>(null);
   const [clock, setClock] = useState(new Date());
   const [lastSale, setLastSale] = useState<any>(null);
   const [refundSale, setRefundSale] = useState<any>(null);
@@ -259,6 +260,7 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
           <span className="pill" style={{ cursor: 'default' }}><span className={`dot ${boot.drawer.open ? 'green' : 'red'}`} />Drawer {boot.drawer.open ? 'open' : 'closed'}</span>
           <span className="meta">{clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
           <button className="tbtn" onClick={() => setDialog('bills')}>My bills<kbd>F4</kbd></button>
+          {can('pos.credit') && <button className="tbtn" onClick={() => setDialog('credit')}>Credit</button>}
           {can('pos.refund_request') && <button className="tbtn" onClick={() => { setRefundSale(null); setDialog('refund'); }}>Refund</button>}
           {boot.drawer.open && can('pos.cash_payout') && <button className="tbtn" onClick={() => setDialog('payout')}>Pay out</button>}
           {boot.drawer.open && can('pos.drawer_close') && <button className="tbtn" onClick={() => setDialog('close')}>Close drawer</button>}
@@ -270,6 +272,7 @@ function Main({ boot, reload, onLocked }: { boot: Bootstrap; reload: () => Promi
       {dialog === 'bills' && <MyBills onClose={() => setDialog(null)} onRefund={(s) => { setRefundSale(s); setDialog('refund'); }} />}
       {dialog === 'refund' && <RefundDialog initialSale={refundSale} onClose={() => setDialog(null)} />}
       {dialog === 'close' && <CloseDrawer onClose={() => setDialog(null)} onClosed={() => { setDialog(null); reload(); }} />}
+      {dialog === 'credit' && <CreditDialog onClose={() => setDialog(null)} />}
       {dialog === 'payout' && <Payout onClose={() => setDialog(null)} />}
       {dialog === 'printer' && <Modal title="Receipt printer" size="wide" onClose={() => setDialog(null)}><PrinterSetup /></Modal>}
       {dialog === 'endshift' && (

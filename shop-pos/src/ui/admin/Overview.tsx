@@ -12,7 +12,7 @@ function Delta({ cur, prev, invert, what = 'sales' }: { cur: number; prev: numbe
   return <span className={`d delta ${pct === 0 ? '' : good ? 'up' : 'down'}`}>{pct > 0 ? '▲' : pct < 0 ? '▼' : ''} {Math.abs(pct).toFixed(1)}% vs previous period</span>;
 }
 
-const METHOD_COLORS: Record<string, string> = { cash: '#1f3556', upi: '#3a5f96', card: '#7d97bf', other: '#b9c6da' };
+const METHOD_COLORS: Record<string, string> = { cash: '#1f3556', upi: '#3a5f96', card: '#7d97bf', other: '#b9c6da', credit: '#e0a100' };
 
 export function Overview() {
   const { go } = useAdmin();
@@ -34,7 +34,7 @@ export function Overview() {
   const c = d.current;
   const p = d.previous;
   const maxTrend = Math.max(1, ...d.trend.map((t: any) => t.total));
-  const methods = [['cash', 'Cash', c.cash], ['upi', 'UPI', c.upi], ['card', 'Card', c.card], ['other', 'Other', c.other]] as [string, string, number][];
+  const methods = [['cash', 'Cash', c.cash], ['upi', 'UPI', c.upi], ['card', 'Card', c.card], ['other', 'Other', c.other], ['credit', 'On credit (not paid yet)', c.credit]] as [string, string, number][];
   const collected = methods.reduce((a, m) => a + m[2], 0);
   const trendLabel = (b: any) => (d.trendUnit === 'hour' ? `${String(b).padStart(2, '0')}` : d.trendUnit === 'day' ? String(b).slice(8) : String(b).slice(5));
 
@@ -88,6 +88,7 @@ export function Overview() {
             <div className="legend">
               {methods.map(([k, l, v]) => <div key={k}><span className="sw" style={{ background: METHOD_COLORS[k] }} /><span className="grow">{l}</span><span className="num">{formatINR(v)}</span><span className="small muted" style={{ width: 48, textAlign: 'right' }}>{collected ? ((v / collected) * 100).toFixed(0) : 0}%</span></div>)}
             </div>
+            {c.creditCollected > 0 && <p className="small muted" style={{ marginBottom: 0 }}>Also received {formatINR(c.creditCollected)} for earlier credit bills.</p>}
           </div>
         </div>
       </div>
